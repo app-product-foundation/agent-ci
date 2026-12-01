@@ -152,7 +152,7 @@ runs:
     #   .git/config, so a prompt-injected pull request could ask Claude to quote it.
     # - /proc/: the environment of Claude and the other processes in the job holds the tokens.
     # tests/test_action.py fails if a write tool comes back or one of these denies is removed.
-    - uses: anthropics/claude-code-action@16f9f71ab9c490faf367f94dd294897edc25be33 # v1.0.261
+    - uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
       id: claude
       with:
         path_to_bun_executable: ${{ steps.tools.outputs.bun }}
