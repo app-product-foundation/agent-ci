@@ -2,6 +2,27 @@
 
 Each release says whether the review output changes. Prompt changes are behaviour changes.
 
+## [1.0.4] - 2026-12-01
+
+`claude-code-action` v1.0.261 → v1.0.289 (app-product-foundation/agent-ci#14). **Review output does
+not change:** the prompts and the rendered prompt snapshots are identical to 1.0.3.
+
+- The new action starts agent mode in auto mode, where a tool call outside `--allowedTools` runs if a
+  safety review passes it. The lanes now pass `--permission-mode default` (the last mode given
+  wins, and ours comes after the action's), so the allowlist stays a hard limit. `Edit`, `Write`
+  and `NotebookEdit` are also denied outright.
+- Bun 1.3.14 → 1.4.4 in `scripts/install-tools.sh`, the version the new action pins; it passes
+  `--tsconfig-override`, which older Bun rejects.
+- Behaviour of the new action that callers may notice:
+  - `AGENTS.md` in the checkout is restored to the base branch's version before Claude runs, so
+    with `rules-ref: head` Claude reads the base `AGENTS.md`, not the pull request's.
+  - For pull requests by authors without write access (Dependabot included), tool config files in
+    the checkout (`.npmrc`, `bunfig.toml`, `package.json` scripts) are restored from the base branch,
+    and the action logs a warning about the lanes' `gh` Bash rules.
+  - Fork pull requests are skipped by the action unless `allow_fork_prs` is set. The reusable
+    workflow's gate already skips them, so nothing changes there.
+- Tests: `tests/test_action.py` fails if the permission mode changes or a write-tool deny is removed.
+
 ## [1.0.3] - 2026-11-26
 
 Security hardening (app-product-foundation/agent-ci#10). **The prompt changes, so the rendered

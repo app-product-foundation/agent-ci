@@ -43,6 +43,16 @@ class ToolRestrictionTest(unittest.TestCase):
         # Process environments under /proc hold the job's tokens.
         self.assertIn("Read(//proc/**)", self.denied())
 
+    def test_write_tools_are_denied(self):
+        for tool in ("Edit", "Write", "NotebookEdit"):
+            self.assertIn(tool, self.denied())
+
+    def test_permission_mode_is_default(self):
+        # claude-code-action puts --permission-mode auto before our claude_args; in auto mode a
+        # call outside --allowedTools may run. Ours must be the only mode in claude_args.
+        modes = re.findall(r"--permission-mode (\S+)", claude_args())
+        self.assertEqual(modes, ["default"])
+
     def test_allowed_tools_are_read_only(self):
         # No tool that writes: a tool that posts could send any file Claude can read. The action's
         # post step posts the comment instead.
