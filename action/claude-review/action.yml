@@ -158,7 +158,7 @@ runs:
     # wins. Edit, Write and NotebookEdit are also denied outright.
     # tests/test_action.py fails if a write tool comes back, one of these denies is removed, or the
     # permission mode changes.
-    - uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
+    - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
       id: claude
       with:
         path_to_bun_executable: ${{ steps.tools.outputs.bun }}
