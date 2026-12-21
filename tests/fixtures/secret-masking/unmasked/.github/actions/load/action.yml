@@ -1,0 +1,12 @@
+name: Load
+description: Load an example certificate.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        {
+          echo "CERT<<EOF"
+          aws ssm get-parameter --name /example/app/cert --with-decryption --query Parameter.Value --output text
+          echo "EOF"
+        } >> "$GITHUB_ENV"

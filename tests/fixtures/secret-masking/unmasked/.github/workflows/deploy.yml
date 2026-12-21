@@ -1,0 +1,16 @@
+name: Deploy
+on: push
+permissions: {}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Load the token
+        run: |
+          set -euo pipefail
+          TOKEN=$(aws ssm get-parameter --name /example/app/token --with-decryption \
+            --query Parameter.Value --output text)
+          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "::add-mask::$TOKEN"
+      - run: echo "KEY=$(aws secretsmanager get-secret-value --secret-id example/key --query SecretString --output text)" >> $GITHUB_ENV

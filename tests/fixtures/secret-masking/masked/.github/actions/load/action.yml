@@ -1,0 +1,16 @@
+name: Load
+description: Load an example certificate.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        CERT=$(aws ssm get-parameter --name /example/app/cert --with-decryption --query Parameter.Value --output text)
+        while IFS= read -r line; do
+          if [ -n "$line" ]; then echo "::add-mask::$line"; fi
+        done <<< "$CERT"
+        {
+          echo "CERT<<EOF"
+          echo "$CERT"
+          echo "EOF"
+        } >> "$GITHUB_ENV"
