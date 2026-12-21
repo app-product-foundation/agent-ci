@@ -1,0 +1,30 @@
+# Fail when a workflow or composite action writes a secret it read at run time to GITHUB_ENV or
+# GITHUB_OUTPUT without masking it first. GitHub masks `secrets.*` by itself, but not a value a
+# step reads from a secret store; the runner prints such a value in the header of every later step
+# that has it in its environment.
+#
+# The caller checks out its repository first (actions/checkout with persist-credentials: false).
+# The scan is static: it runs nothing from the checkout and needs no credentials.
+name: Check secret masking
+description: Fail when a secret read at run time is written to GITHUB_ENV or GITHUB_OUTPUT unmasked.
+author: Kazy1014
+
+inputs:
+  extra-paths:
+    description: >-
+      More files or directories to scan besides .github/, one per line, relative to the workspace
+      (for example action.yml). A directory is searched for action.yml files and workflows.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Check secret masking
+      shell: bash
+      env:
+        EXTRA_PATHS: ${{ inputs.extra-paths }}
+      run: |
+        python3 -I "$GITHUB_ACTION_PATH/scripts/check-secret-masking.py" \
+          --root "$GITHUB_WORKSPACE" \
+          --extra-paths "$EXTRA_PATHS"

@@ -2,6 +2,27 @@
 
 Each release says whether the review output changes. Prompt changes are behaviour changes.
 
+## [1.1.0] - 2026-12-21
+
+Two actions that keep run-time secrets out of job logs (app-product-foundation/agent-ci#21). **Review
+output may change:** the security lane's prompt has a new point, so it can report unmasked run-time
+secrets that it did not report before. The code lane's prompt, the comment format, the verdict marker,
+the inputs and the check names are the same as 1.0.4; callers of the review only bump the pin.
+
+- New composite action `action/load-ssm-secret`: reads one SecureString from AWS SSM with the job's own
+  credentials, registers the mask, then exports the value under the name the caller chose. Values with
+  `%` and with several lines are exported exactly. A missing, empty or non-SecureString parameter fails
+  the step, and no message includes the value.
+- New composite action `action/check-secret-masking`: scans the workflows and composite actions and
+  fails when a value read at run time (AWS SSM and Secrets Manager, gcloud, az, vault, op) is written to
+  `$GITHUB_ENV` or `$GITHUB_OUTPUT` before it is masked. An exception needs a written reason:
+  `# agent-ci: allow-unmasked-secret -- <reason>`. It is a guard against mistakes, not proof: the README
+  lists what it does not see.
+- `prompts/review/security.md`: new point "Unmasked run-time secrets in CI".
+- README: how to adopt both actions, and their limits. ADR 0003 records why the check is our own.
+- CI runs the check on this repository, and runs `load-ssm-secret` on a hosted runner against a stub
+  `aws` with a fake value.
+
 ## [1.0.4] - 2026-12-01
 
 `claude-code-action` v1.0.261 → v1.0.289 (app-product-foundation/agent-ci#14). **Review output does

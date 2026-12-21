@@ -1,0 +1,43 @@
+# Read one SecureString from AWS SSM Parameter Store, mask it in the job log, then export it as an
+# environment variable for the job's later steps.
+#
+# GitHub masks only the secrets stored in GitHub. A value read while the job runs is shown in plain
+# text by every later step that prints its environment, unless it is registered with ::add-mask::
+# first. This action registers the mask before it writes the value to GITHUB_ENV.
+#
+# It uses the AWS credentials and the `aws` CLI the job already has: run it after
+# aws-actions/configure-aws-credentials, or on a runner with a role. The credentials need
+# ssm:GetParameter on the parameter and kms:Decrypt on its key. Linux and macOS runners only.
+#
+#   - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA> # vX.Y.Z
+#     with:
+#       parameter-name: /example/app/token
+#       env-name: APP_TOKEN
+name: Load an SSM secret
+description: Read one SecureString from AWS SSM, mask it, and export it as an environment variable.
+author: Kazy1014
+
+inputs:
+  parameter-name:
+    description: "Name or ARN of the SecureString parameter, for example /example/app/token."
+    required: true
+  env-name:
+    description: "Environment variable to export the value as. Names that change how the runner or later steps work (GITHUB_*, PATH, NODE_OPTIONS, ...) are rejected."
+    required: true
+  aws-region:
+    description: "AWS region of the parameter. Defaults to the region the job's AWS configuration selects."
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # The value stays inside the Python process: it never reaches a shell variable, so `set -x`
+    # cannot trace it, or a command line, where other processes could read it.
+    - name: Load, mask and export the secret
+      shell: bash
+      env:
+        PARAMETER_NAME: ${{ inputs.parameter-name }}
+        ENV_NAME: ${{ inputs.env-name }}
+        PARAMETER_REGION: ${{ inputs.aws-region }}
+      run: python3 -I "$GITHUB_ACTION_PATH/scripts/load-ssm-secret.py"
