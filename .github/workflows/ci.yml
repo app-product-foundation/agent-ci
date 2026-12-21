@@ -1,6 +1,7 @@
-# agent-ci's own checks: workflow and shell lint, workflow security, the prompt renderer's tests,
-# and the release-ref check (the reusable workflow's action ref has this commit's action/ and
-# prompts/ trees; on a tag, it also names the tag). GitHub-hosted runners only.
+# agent-ci's own checks: workflow and shell lint, workflow security, unmasked run-time secrets, the
+# tests, the load-ssm-secret action on a real runner, and the release-ref check (the reusable
+# workflow's action ref has this commit's action/ and prompts/ trees; on a tag, it also names the
+# tag). GitHub-hosted runners only.
 name: CI
 
 on:
@@ -17,6 +18,8 @@ concurrency:
 permissions:
   contents: read
 
+# The jobs use this repository's actions as `./`: actionlint 1.7.12 rejects the `$/` form that zizmor's
+# self-repository audit asks for.
 jobs:
   lint:
     name: Lint (actionlint, shellcheck, zizmor)
@@ -36,6 +39,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: zizmor --format=github .
+      - name: Check secret masking
+        uses: ./action/check-secret-masking # zizmor: ignore[self-repository]
+        with:
+          extra-paths: action
 
   test:
     name: Prompt tests
@@ -48,7 +55,54 @@ jobs:
       - name: render-prompt tests
         run: python3 -m unittest discover -s tests -v
       - name: Python syntax
-        run: python3 -m py_compile action/claude-review/scripts/*.py
+        run: python3 -m py_compile action/*/scripts/*.py
+
+  # Runs the action against a stub `aws`: no credentials, and a fake value. The hosted log is the
+  # proof of the masking, because the runner prints APP_TOKEN in the header of the last step. So
+  # nothing here may spell the value out: the stub derives its three lines from hashes, and the last
+  # step compares a digest. To check a log, compute the hashes and search for them; none may appear:
+  #   for n in 1 2 3; do printf 'agent-ci fake line %s' "$n" | sha256sum; done
+  load-ssm-secret:
+    name: Load a stubbed SSM secret
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Put a stub aws first on PATH
+        run: |
+          mkdir -p "$RUNNER_TEMP/stub"
+          cat > "$RUNNER_TEMP/stub/aws" <<'STUB'
+          #!/usr/bin/env python3
+          import hashlib, json, sys
+
+          name = "/example/app/token"
+          expected = ["ssm", "get-parameter", "--name", name, "--with-decryption", "--output", "json"]
+          if sys.argv[1:] != expected:
+              sys.exit("stub aws: unexpected arguments")
+          one, two, three = (hashlib.sha256(f"agent-ci fake line {n}".encode()).hexdigest() for n in (1, 2, 3))
+          # Percent signs that look like escapes, an empty line, outer spaces and a trailing newline.
+          value = f"fake%25{one}\n\n  fake%0A{two}  \n100% fake {three}\n"
+          print(json.dumps({"Parameter": {"Name": name, "Type": "SecureString", "Value": value}}))
+          STUB
+          chmod +x "$RUNNER_TEMP/stub/aws"
+          echo "$RUNNER_TEMP/stub" >> "$GITHUB_PATH"
+      - name: Load the secret
+        uses: ./action/load-ssm-secret # zizmor: ignore[self-repository]
+        with:
+          parameter-name: /example/app/token
+          env-name: APP_TOKEN
+      - name: Compare the exported value
+        env:
+          EXPECTED_SHA256: a0624944dfebf1027e3f3041704e8b9d677e499ab022ad63c72954eeec8f478e
+        run: |
+          actual=$(printf '%s' "$APP_TOKEN" | sha256sum | cut -d ' ' -f 1)
+          if [ "$actual" != "$EXPECTED_SHA256" ]; then
+            echo "::error::APP_TOKEN is not the value the stub returned (sha256 $actual)"
+            exit 1
+          fi
+          echo "APP_TOKEN is exactly the value the stub returned."
 
   action-ref:
     name: Release ref
