@@ -16,7 +16,8 @@ the inputs and the check names are the same as 1.0.4; callers of the review only
 - New composite action `action/check-secret-masking`: scans the workflows and composite actions and
   fails when a value read at run time (AWS SSM and Secrets Manager, gcloud, az, vault, op) is written to
   `$GITHUB_ENV` or `$GITHUB_OUTPUT` before it is masked. An exception needs a written reason:
-  `# agent-ci: allow-unmasked-secret -- <reason>`.
+  `# agent-ci: allow-unmasked-secret -- <reason>`. It is a guard against mistakes, not proof: the README
+  lists what it does not see.
 - `prompts/review/security.md`: new point "Unmasked run-time secrets in CI".
 - README: how to adopt both actions, and their limits. ADR 0003 records why the check is our own.
 - CI runs the check on this repository, and runs `load-ssm-secret` on a hosted runner against a stub

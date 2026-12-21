@@ -61,19 +61,30 @@ So the script parses each `run:` block as shell and follows the values from the 
 without running anything. When it cannot follow a block that has both a read and a write, it reports the
 block and does not pass it.
 
+It is a guard against mistakes, not proof. Where it cannot know whether a value still holds the secret,
+because an unknown command handled it, it fails if the secret was not masked, and only warns if it was:
+failing there would also stop ordinary steps that pass a masked token to a deploy script and keep the
+URL it prints.
+
 ## Consequences
 
-- **Maintenance cost.** The check is about 2,100 lines, most of them the shell parser and evaluator, and
-  shell syntax it does not know will need fixes. Its tests hold a masked and an unmasked example for each
-  form; a fix adds one. During development its YAML reading was compared with another parser on 218 public
-  workflows, with no difference left.
+- **Maintenance cost.** The check is about 2,300 lines in one file, most of them a small shell parser and
+  evaluator, and only someone who understands the evaluator can change it safely. One review pass before
+  the first release found about ten ordinary forms that it missed; they are fixed, but expect more. For a
+  new miss, add a row to the test tables first, and prefer a "may be" finding to more shell semantics.
+- **The simpler exit.** If the upkeep costs too much, replace the check with a rule that every such read
+  must go through `load-ssm-secret`. That needs only a search for the reads, not a shell evaluator. The
+  price is that correct hand-written masks fail too, and that reads from stores other than SSM need an
+  exception or an action of their own.
 - **When to retire it.** Drop it when a maintained linter treats store reads (`aws ssm get-parameter`,
   `aws secretsmanager get-secret-value` and similar) as a source of secrets and finds the writes in
   `tests/fixtures/secret-masking`. sisakulint is the likeliest, as it already follows shell values to the
   same places; proposing those sources there is the way to get rid of this script. Look again when the
   parser needs a large change.
 - **Limits.** Scripts that a workflow calls, JavaScript, and values passed between steps or jobs are not
-  followed (README.md, "Checking for unmasked secrets"). The security review lane is told to look for the
+  followed. Secrets printed to the log (`set -x` included), `::stop-commands::`, stores that are not in the
+  list and temporary credentials from `aws sts` are not detected (README.md, "Checking for unmasked
+  secrets"). The security review lane is told to look for the
   same mistake, and it reads the diff without these limits, but it gives no guarantee either.
 - **False positives.** A public value kept next to secrets is reported. The exception comment needs a
   written reason, so each one can be reviewed.

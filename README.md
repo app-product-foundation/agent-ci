@@ -258,6 +258,12 @@ jobs:
 It scans the workflows and composite actions under `.github/`, and annotates the file and line of each
 unmasked write. It runs nothing from the checkout and needs `python3`, but no credentials.
 
+| Script exit code | Meaning | Step |
+|---|---|---|
+| 0 | Nothing found, or only warnings. | passes |
+| 1 | At least one unmasked write, or a block that the check cannot follow. | fails |
+| 2 | The scan could not be done, for example an unreadable file or an internal error. | fails |
+
 | Input | Default | Purpose |
 |---|---|---|
 | `extra-paths` | `""` | More files or directories to scan, one per line, relative to the workspace: for example `action.yml`, or a directory with composite actions. |
@@ -276,7 +282,13 @@ finding, load the value with `load-ssm-secret`, or print its mask before the wri
 ```
 
 That mask is for a value with one line. With several lines it masks the first and prints the rest, so
-mask those line by line.
+mask those line by line. The runner also decodes `%25`, `%0A` and `%0D` in the command, so a value that
+can hold one of them needs its `%` written as `%25` in the mask. `load-ssm-secret` does both.
+
+A value derived from a secret, such as a field that `jq` takes out, needs its own mask. When a secret
+goes through a command that the check does not know (`url=$(./deploy "$TOKEN")`) and the result is
+written, the result may or may not hold the secret: this **fails** if `$TOKEN` is not masked, and is
+only a **warning** if it is. Read those warnings, because a mask on `$TOKEN` does not cover a changed copy.
 
 When the value is not a secret, say so on the line of the write or directly above it. The reason is
 required and is listed in the log; an exception that matches no write gives a warning:
@@ -289,12 +301,15 @@ required and is listed in the log; an exception that matches no write gives a wa
     echo "APP_HOST=$HOST" >> "$GITHUB_ENV"
 ```
 
-A pass is not proof that no secret leaks. The check does not see:
+The check is a guard against mistakes, not proof that no secret leaks. It does not see:
 
 - scripts that a workflow calls (`run: ./load.sh`), and JavaScript in `actions/github-script`;
 - values passed from one step or job to another;
-- a secret printed straight to the log, and reads by tools that are not in its list;
-- a mask of a whole `KEY=value` line, which does not cover the value alone.
+- a secret printed straight to the log, also by `set -x` before the read;
+- reads from stores that are not in its list, for example `sops` or `doppler`, and temporary credentials
+  from `aws sts`;
+- masks that do not work because of `::stop-commands::`, or because they cover a whole `KEY=value` line
+  and not the value alone.
 
 It does not follow PowerShell and other shells: a block with both a known read and `GITHUB_ENV` or
 `GITHUB_OUTPUT` is reported there even if it masks the value.
