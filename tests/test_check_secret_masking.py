@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 ACTION = ROOT / "action/check-secret-masking/action.yml"
@@ -132,6 +133,32 @@ UNMASKED = {
         '>> "$GITHUB_ENV"', 2),
     "by path": ('aws ssm get-parameters-by-path --path /example --with-decryption '
                 '| jq -r \'.Parameters[]|"\\(.Name)=\\(.Value)"\' >> "$GITHUB_ENV"', 1),
+    "overwrite": (READ + 'echo "X=$A" > "$GITHUB_ENV"', 2),
+    "mask of another field": (
+        f'read -r U P < <({SSM})\necho "::add-mask::$U"\necho "P=$P" >> "$GITHUB_ENV"', 3),
+    "mask of the key in a loop": (
+        f'{SSM} | while read -r k v; do\n  echo "::add-mask::$k"\n  echo "X=$v" >> "$GITHUB_ENV"\ndone', 3),
+    "mask of one JSON field": (
+        READ + "jq -r '\"::add-mask::\" + .password' <<< \"$A\"\n" + WRITE, 3),
+    "after a command and exit": ("./done && exit 0\n" + READ + WRITE, 3),
+    "after a command and continue": ("for i in 1 2; do\n./done && continue\n" + READ + WRITE + "done", 4),
+    "read before break": (
+        "for i in 1 2; do\nif ./up; then\n" + READ + "break\nfi\ndone\n" + WRITE, 7),
+    "break before the mask": (
+        "for i in 1 2; do\n" + READ + "if ./up; then break; fi\n" + MASK + "done\n" + WRITE, 6),
+    "read before return": ("get() {\nif ./up; then\n" + READ + "return\nfi\nA=none\n}\nget\n" + WRITE, 9),
+    "file descriptor": (READ + 'exec 3>>"$GITHUB_ENV"\necho "X=$A" >&3', 3),
+    "file descriptor of a group": (READ + '{\n  echo "X=$A" >&3\n} 3>>"$GITHUB_ENV"', 3),
+    "target as a default": (READ + 'out="${1:-$GITHUB_ENV}"\necho "X=$A" >> "$out"', 3),
+    "env": (f'export APP_A=$({SSM})\nenv | grep ^APP_ >> "$GITHUB_ENV"', 2),
+    "envsubst": (f'export A=$({SSM})\nenvsubst < vars.tpl >> "$GITHUB_ENV"', 2),
+    "export of a secret": (f'export $({SSM} | xargs)\necho "X=$DB" >> "$GITHUB_ENV"', 2),
+    "sed in place": (READ + 'sed -i "s/X/$A/" vars.env\ncat vars.env >> "$GITHUB_ENV"', 3),
+    "bash -c argument": (READ + "bash -c 'echo \"X=$1\" >> \"$GITHUB_ENV\"' _ \"$A\"", 2),
+    "mask of another array item": (
+        f'declare -A S=([a]="$({SSM})" [b]="$({SSM.replace("token", "other")})")\n'
+        'echo "::add-mask::${S[a]}"\necho "X=${S[b]}" >> "$GITHUB_ENV"', 3),
+    "node": ("node -e 'new GetSecretValueCommand(x); fs.appendFileSync(process.env.GITHUB_ENV, v)'", 1),
 }
 
 MASKED = {
@@ -171,6 +198,22 @@ MASKED = {
         READ + 'echo "$A" | jq -r \'.[] | "::add-mask::\\(.)"\'\n'
         'echo "$A" | jq -r \'to_entries[] | "\\(.key)=\\(.value)"\' >> "$GITHUB_ENV"'),
     "function": 'mask() { echo "::add-mask::$1"; }\n' + READ + 'mask "$A"\n' + WRITE,
+    "function that returns early": (
+        'mask() {\n  [ -z "$1" ] && return\n  echo "::add-mask::$1"\n}\n' + READ + 'mask "$A"\n' + WRITE),
+    "one of two reads": (
+        f'A=$(if [ "$E" = a ]; then {SSM}; else {SSM.replace("token", "other")}; fi)\n' + MASK + WRITE),
+    "read or else another": f'A=$({SSM} || {SSM.replace("token", "other")})\n' + MASK + WRITE,
+    "retry": "for i in 1 2 3; do\n" + READ.strip() + " && break\nsleep 2\ndone\n" + MASK + WRITE,
+    "value of KEY=value lines": (
+        f'{SSM} > s.env\nwhile IFS= read -r l; do\n  [[ "$l" == "#"* ]] && continue\n'
+        '  echo "::add-mask::${l#*=}"\n  echo "$l" >> "$GITHUB_ENV"\ndone < s.env'),
+    "array items": (
+        f'declare -A S=([a]="$({SSM})" [b]="$({SSM.replace("token", "other")})")\n'
+        'for k in "${!S[@]}"; do\n  echo "::add-mask::${S[$k]}"\n  echo "$k=${S[$k]}" >> "$GITHUB_ENV"\ndone'),
+    "env": f'export APP_A=$({SSM})\necho "::add-mask::$APP_A"\nenv | grep ^APP_ >> "$GITHUB_ENV"',
+    "mask through a file descriptor": READ + 'exec 3>&1\necho "::add-mask::$A" >&3\n' + WRITE,
+    "quote in a default": READ + MASK + 'echo "${X:-it\'s}"\n' + WRITE,
+    "extglob": "shopt -s extglob\nrm -rf !(a|b)\n" + READ + MASK + WRITE,
 }
 
 UNRELATED = {
@@ -187,6 +230,12 @@ UNRELATED = {
     "in a message": f"echo 'run {SSM}'\necho \"X=1\" >> \"$GITHUB_ENV\"",
     "reassigned": READ + './deploy "$A"\nA=none\n' + WRITE,
     "unset": READ + "unset A\n" + WRITE,
+    "names": (
+        'n=$(aws ssm get-parameters-by-path --path /example --with-decryption --query "Parameters[*].Name")\n'
+        'echo "names=$n" >> "$GITHUB_OUTPUT"'),
+    "array keys": (
+        f'declare -A S=([a]="$({SSM})")\nfor k in "${{!S[@]}}"; do echo "key=$k" >> "$GITHUB_OUTPUT"; done'),
+    "env without a secret": 'env | sort >> "$GITHUB_ENV"',
     "no write": READ + './deploy "$A"',
     "written to a file": READ + 'echo "$A" > token.txt\necho "file=token.txt" >> "$GITHUB_OUTPUT"',
 }
@@ -260,6 +309,34 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(scan(READ + WRITE + "if true; then")[0], [2])
         self.assertEqual(scan("echo 'x\n")[0], [])
 
+    def test_a_warning_does_not_hide_that_the_rest_was_not_followed(self):
+        heredoc = '{ echo "X<<EOF"; echo "$A"; echo EOF; } >> "$GITHUB_ENV"\n'
+        failures, _, _ = scan(READ + MASK + heredoc + 'eval "if"\n' + READ + WRITE)
+        self.assertEqual(failures, [3])
+
+    def test_an_exception_does_not_hide_that_the_rest_was_not_followed(self):
+        allowed = "echo $GITHUB_ENV\n" + READ + "# agent-ci: allow-unmasked-secret -- public\n" + WRITE
+        failures, _, accepted = scan(allowed + 'eval "if"\n' + READ + WRITE)
+        self.assertEqual((failures, accepted), ([1], [(4, "public")]))
+
+    def test_output_of_an_unknown_command_on_a_masked_value_is_a_warning(self):
+        write = 'url=$(./deploy "$A")\necho "url=$url" >> "$GITHUB_OUTPUT"'
+        self.assertEqual(scan(READ + MASK + write), ([], [4], []))
+        self.assertEqual(scan(READ + write), ([3], [], []))
+
+    def test_hostile_scripts_end(self):
+        # Each took minutes or more before there was a limit; a broken limit shows as a hang.
+        step = 'A=$(jq 1 <<< "$A")$(jq 2 <<< "$A")\nA=$(jq 3 <<< "$A")\n'
+        for name, script in {
+            "text that doubles in eval": "A=xxxxxxxxxx\n" + 'eval "A=\\"$A$A\\""\n' * 40,
+            "values made from each other": READ + step * 40,
+            "loops over many variables": (
+                "".join(f"v{i}=1\n" for i in range(3000)) + "for a in 1 2 3 4 5 6 7 8; do\n" * 6
+                + "[ x ] && b=1\n" + "done\n" * 6),
+        }.items():
+            with self.subTest(name):
+                self.assertTrue(scan(script + READ + WRITE)[0])
+
     def test_a_block_that_is_too_complex_ends(self):
         loops = "for i in 1 2 3 4 5 6 7 8 9; do\n" * 7 + ":\n" + "done\n" * 7
         self.assertEqual(scan(loops + READ + WRITE)[0], [17])
@@ -290,6 +367,12 @@ class YamlTest(unittest.TestCase):
     def test_quoted_over_several_lines(self):
         source = f'- run: "A=$({SSM})\n\n    echo \\"X=$A\\" >> $GITHUB_ENV"\n- run: echo\n'
         self.assertEqual(self.lines(source), ([3], 2))
+
+    def test_quoted_on_the_next_line(self):
+        self.assertEqual(self.lines(f"- run:\n    'echo X=$({SSM}) >> $GITHUB_ENV'\n"), ([2], 1))
+
+    def test_long_blank_runs_are_fast(self):
+        self.assertEqual(self.lines("a" + " " * 200_000 + "x\n"), ([], 0))
 
     def test_plain_over_several_lines(self):
         self.assertEqual(self.lines(f"- run: echo X=$({SSM})\n    >> $GITHUB_ENV\n"), ([1], 1))
@@ -435,6 +518,13 @@ class CommandTest(unittest.TestCase):
         code, out = run_main("--root", root)
         self.assertEqual(code, 2)
         self.assertIn("b.yml,line=7", out)
+
+    def test_a_crash_is_a_scan_error(self):
+        root = self.repository({".github/workflows/a.yml": workflow(READ + MASK + WRITE)})
+        with mock.patch.object(check, "check_source", side_effect=KeyError("x")):
+            code, out = run_main("--root", root)
+        self.assertEqual(code, 2)
+        self.assertIn("internal error in the check: KeyError", out)
 
     def test_accepted_exceptions_are_listed(self):
         script = f"{READ}# agent-ci: allow-unmasked-secret -- public ##[group]key\n{WRITE}"
