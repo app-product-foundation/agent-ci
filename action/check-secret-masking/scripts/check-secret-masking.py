@@ -27,7 +27,9 @@ How values are followed:
   that the value is not empty.
 - When a secret goes through a command this script does not know, or a block cannot be parsed, the
   write is reported as "may". Commands that use a secret but do not print it (curl, docker, gh,
-  ...) are not reported.
+  ...) are not reported. When the unknown command got a value that is masked, it is a warning.
+- When a block cannot be followed to its end, it is reported if it has both a read and a write,
+  whatever was found before that point.
 
 Known limits:
 - Scripts that a workflow calls (`run: ./load.sh`) are not read, nor is JavaScript in
@@ -41,7 +43,11 @@ Known limits:
   NAME<<EOF form or reads it in a line loop. Use app-product-foundation/agent-ci/action/load-ssm-secret
   for a value with several lines, or mask it line by line.
 - A mask of a whole KEY=value line does not cover the value alone. This is not detected.
-- Reads that are not in the list above, and a secret printed straight to the log, are not detected.
+- Reads that are not in the list above, and a secret printed straight to the log (echo, or `set -x`
+  before the read), are not detected.
+- `::stop-commands::` is not followed: a mask printed while commands are stopped counts as a mask.
+- After `eval` or `export $(...)` of a secret, every variable that is not set in the block is
+  reported as "may".
 """
 import argparse
 import os
@@ -68,7 +74,7 @@ class ParseError(Exception):
 Block = namedtuple("Block", "text lines key_line literal shell")
 
 KEY = re.compile(
-    r"""^(?P<lead>\s*(?:-\s+)*)(?P<key>"[^"]*"|'[^']*'|[^\s'"#{}\[\],&*!|>%@`-][^:]*?|-[^\s:][^:]*?)"""
+    r"""^(?P<lead>\s*(?:-\s+)*)(?P<key>"[^"]*"|'[^']*'|(?:[^\s'"#{}\[\],&*!|>%@`:-]|-[^\s:])[^:\s]*(?:\s+[^:\s]+)*)"""
     r"""\s*:(?=\s|$)\s*(?P<value>.*)$"""
 )
 BLOCK_HEADER = re.compile(r"^([|>])(?:([1-9])[+-]?|[+-]([1-9])?)?\s*(?:\s#.*)?$")
@@ -255,6 +261,10 @@ def find_blocks(source):
                 following = add_flow(rows, index, flows)
         elif not value and KEY.match(next((r for r in rows[following:] if r.strip()), "")):
             pass  # a mapping, as in defaults.run
+        elif key == "run" and not value and following < len(rows) and rows[following].lstrip()[:1] in ("'", '"'):
+            text, lines, last = read_quoted(rows, following, indent_of(rows[following]))
+            scalar = (text, lines)
+            following = last + 1
         elif key in ("run", "shell") or anchor:
             scalar = read_plain(rows, index, value, column)
         keys.append((index, column, "-" in found.group("lead"), key, scalar, literal, anchor, alias))
@@ -297,6 +307,8 @@ def step_shell(keys, position):
                 break
             if step == 1 and keys[i][1] == column and keys[i][2]:
                 break  # the next step
+            if keys[i][1] == column and keys[i][3] == "run":
+                break  # not valid YAML; without this, many of them take quadratic time
             if keys[i][1] == column and keys[i][3] == "shell" and keys[i][4]:
                 return keys[i][4][0].strip()
     return None
@@ -306,7 +318,8 @@ def step_shell(keys, position):
 
 # Parts of a word. Quoted is not kept: word splitting does not change where a value goes.
 Lit = namedtuple("Lit", "text")
-Var = namedtuple("Var", "name op default flag")  # ${name op default}, flag: "", "!" or "#"
+# ${name[index] op default}, flag: "", "!" or "#"
+Var = namedtuple("Var", "name op default flag index", defaults=("",))
 Sub = namedtuple("Sub", "body raw at")           # $(...) and `...`
 Proc = namedtuple("Proc", "direction body raw at")  # <(...) and >(...)
 Array = namedtuple("Array", "words")             # NAME=(...)
@@ -697,6 +710,10 @@ class Parser:
                         break
                     words.append(self.word())
                 parts.append(Array(words))
+            elif char == "(" and self.i > start and text[self.i - 1] in "?*+@!":  # extglob: !(a|b)
+                end = self.matching_paren() + 1
+                parts.append(Lit(text[self.i:end]))
+                self.i = end
             elif char in WORD_END:
                 break
             elif char == "'":
@@ -746,12 +763,12 @@ class Parser:
             parts.append(Sub(body, raw, self.i))
             self.i = end + 1
         elif char == "$":
-            self.dollar(parts)
+            self.dollar(parts, escapable is not None)
         else:
             parts.append(Lit(char))
             self.i += 1
 
-    def dollar(self, parts):
+    def dollar(self, parts, quoted):
         text = self.text
         at = self.i
         if text.startswith("${{", at):
@@ -775,7 +792,9 @@ class Parser:
             parts.append(Sub(body, raw, at))
         elif text.startswith("${", at):
             self.i = at + 2
-            end = self.matching_brace()
+            # In "${X:-it's}" the single quote is text.
+            literal_quote = quoted and re.compile(r"\w+:?[-=+?]").match(text, self.i)
+            end = self.matching("{", "}", '"' if literal_quote else "'\"")
             parts.append(self.expansion(text[at + 2:end], at + 2))
             self.i = end + 1
         else:
@@ -791,7 +810,9 @@ class Parser:
         found = re.match(r"([!#]?)([A-Za-z_]\w*|[0-9]+|[@*?$!#-])(\[[^\]]*\])?(.*)$", inner, re.S)
         if not found:
             self.fail("cannot read a ${...}")
-        flag, name, _, operation = found.groups()
+        flag, name, subscript, operation = found.groups()
+        if flag == "!" and (subscript in ("[@]", "[*]") or operation in ("@", "*")):
+            return Expr(f"${{{inner}}}")  # the keys of an array, or names of variables
         default = None
         use = re.match(r":?[-=+]", operation)
         if use:
@@ -800,7 +821,7 @@ class Parser:
             lines = self.lines[start:start + len(word)] if self.lines else []
             default = Parser(word.replace('"', " "), lines).double_quoted_text().parts
             operation = use.group()
-        return Var(name, operation, default, flag)
+        return Var(name, operation, default, flag, subscript or "")
 
     def substitution(self):
         """Read the body of $( or <( after its parenthesis, and the closing one."""
@@ -812,24 +833,24 @@ class Parser:
         self.close(")")
         return body, raw
 
-    def skip_quotes(self, i):
+    def skip_quotes(self, i, quotes):
         """Return the end of the quoted or escaped piece at i, or i when there is none."""
         text = self.text
         if text[i] == "\\":
             return i + 2
-        if text[i] in "'\"":
+        if text[i] in quotes:
             end = i + 1
             while end < len(text) and text[end] != text[i]:
                 end += 2 if text[end] == "\\" and text[i] == '"' else 1
             return end + 1
         return i
 
-    def matching(self, opening, closing, skip_quotes):
+    def matching(self, opening, closing, quotes):
         depth, i = 1, self.i
         if opening == "(":
             i += 1  # self.i is on the opening parenthesis
         while i < len(self.text):
-            after = self.skip_quotes(i) if skip_quotes else i
+            after = self.skip_quotes(i, quotes)
             if after != i:
                 i = after
                 continue
@@ -844,10 +865,7 @@ class Parser:
         return None
 
     def matching_paren(self):
-        return self.matching("(", ")", True)
-
-    def matching_brace(self):
-        return self.matching("{", "}", True)
+        return self.matching("(", ")", "'\"")
 
 
 def join(parts):
@@ -880,7 +898,20 @@ EnvFile = namedtuple("EnvFile", "name")
 #   pick     one of the bases, not known which
 #   maskline ::add-mask:: in front of each line of the bases
 # sure: False when a command this script does not know is on the way.
-Secret = namedtuple("Secret", "key kind bases text command line sure")
+class Secret(namedtuple("Secret", "key kind bases text command line sure")):
+    """Compared by key: comparing or hashing the bases as well takes exponential time."""
+
+    __slots__ = ()
+
+    def __eq__(self, other):
+        return isinstance(other, Secret) and (self.key, self.sure) == (other.key, other.sure)
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __hash__(self):
+        return hash(self.key)
+
 
 Finding = namedtuple("Finding", "line anchors message warning")
 
@@ -895,7 +926,7 @@ READ_IN_TEXT = re.compile(
     r"|\bkeyvault\W+secret\W+(?:show|download)\b"
     r"|\bvault\W+(?:read|kv\W+get)\b"
     r"|\bop\W+(?:read\b.{0,40}?op://|item\W+get\b)"
-    r"|\bget_secret_value\s*\(|\bWithDecryption\s*[=:]\s*[Tt]rue"
+    r"|\bget_secret_value\s*\(|\bGetSecretValueCommand\b|\bWithDecryption\s*[=:]\s*[Tt]rue"
     r"|\bGet-SSMParameter\w*\b.{0,200}?-WithDecryption|\bGet-SECSecretValue\b|\bGet-AzKeyVaultSecret\b",
     re.S,
 )
@@ -912,7 +943,7 @@ STORE_COMMANDS = (
 )
 # aws --query expressions that select metadata, not the value.
 METADATA_QUERY = re.compile(
-    r"^(?:Parameters?(?:\[\d*\])?\.)?(?:Version|ARN|Name|Type|DataType|LastModifiedDate|VersionId|CreatedDate|Tier)$"
+    r"^(?:Parameters?(?:\[[\d*]*\])?\.)?(?:Version|ARN|Name|Type|DataType|LastModifiedDate|VersionId|CreatedDate|Tier)$"
 )
 
 # Commands whose output is made of their input text.
@@ -936,14 +967,21 @@ CONSUMERS = {
     "kill", "test", "[", "[[", "((", "true", "false", ":", "diff", "cmp", "mktemp", "uuidgen", "id", "let",
     "whoami", "hostname", "uname", "which", "type", "pwd", "make", "tar", "zip", "unzip", "umask", "ulimit",
 }
+# Consumers that print nothing.
+SILENT = {"test", "[", "[[", "((", "true", "false", ":", "mkdir", "rm", "chmod", "touch", "sleep", "cd", "set",
+          "shopt", "trap", "wait"}
 # Commands that only read a file named in their arguments.
 READERS = {"cat", "grep", "egrep", "fgrep", "rg", "head", "tail", "sort", "uniq", "cut", "jq", "wc", "ls",
            "stat", "test", "[", "[[", "touch", "chmod", "chown", "rm", "basename", "dirname", "sha256sum",
            "diff", "cmp", "mkdir", "xxd", "od", "tac", "nl"}
 WRAPPERS = {"sudo", "command", "builtin", "nohup", "env", "time", "exec"}
 TESTS = {"[", "[[", "((", "test", "grep", "egrep", "command", "which", "type", "false", "cmp", "diff"}
-LOOP_TEXTS = ("", "for")  # the text of a "line" secret that a loop made
+# Commands that print the environment, or a template filled from it.
+ENVIRONMENT = {"env", "printenv", "envsubst"}
+LOOP_TEXTS = ("", "for")  # the text of a "line" secret that stands for every line, as in a loop
+# Limits that keep a hostile block from running for long. Beyond them the block is not followed.
 MAX_STEPS = 200_000
+MAX_NESTED = 100_000
 MAX_PIECES = 2_000
 
 
@@ -966,11 +1004,15 @@ class State:
 
 
 class Streams:
-    def __init__(self, stdin, out, err):
+    def __init__(self, stdin, out, err, others=None):
         self.stdin, self.out, self.err = stdin, out, err
+        self.others = dict(others or {})  # file descriptor from 3 up -> sink
 
-    def copy(self):
-        return Streams(self.stdin, self.out, self.err)
+    def copy(self, **changes):
+        new = Streams(self.stdin, self.out, self.err, self.others)
+        for name, value in changes.items():
+            setattr(new, name, value)
+        return new
 
 
 class Capture:
@@ -1048,6 +1090,12 @@ class Evaluator:
         self.env_lines = {}  # env file -> the line being written
         self.env_heredocs = {}  # env file -> (name, delimiter)
         self.in_loop = 0
+        self.scopes = []  # the open loops and functions: (kind, states that left it early)
+
+    def spend(self, steps):
+        self.steps += steps
+        if self.steps > MAX_STEPS:
+            raise ParseError("the block is too complex to follow")
 
     def run(self):
         body = Parser(self.block.text, self.block.lines).parse()
@@ -1065,7 +1113,7 @@ class Evaluator:
 
     def secret(self, kind, bases, text, command="", line=0, sure=True):
         bases = tuple(sorted(set(bases), key=lambda base: base.key))
-        if kind == "pick" and len(bases) == 1:
+        if kind == "pick" and len(bases) == 1 and sure:
             return bases[0]
         if bases:
             command, line = bases[0].command, bases[0].line
@@ -1080,27 +1128,37 @@ class Evaluator:
         found = [(name, self.state.vars[name][1]) for name in names if name in self.state.vars]
         return f"{' '.join(text.split())} {found}" if found else " ".join(text.split())
 
-    def mask(self, secret, how):
+    def mask(self, secret, how, seen=None):
         order = ("whole", "lines", "deep")
+        seen = set() if seen is None else seen
+        if (secret.key, how) in seen:
+            return
+        seen.add((secret.key, how))
         now = self.state.masks.get(secret.key)
         if now is None or order.index(how) > order.index(now):
             self.state.masks[secret.key] = how
-        if secret.kind in ("escaped", "line"):
+        if covers_bases(secret):
             for base in secret.bases:
-                self.mask(base, "lines" if how == "whole" else how)
-        elif secret.kind == "maskline":
+                self.mask(base, "lines" if how == "whole" else how, seen)
+        elif secret.kind == "maskline" and not picks_field(secret.text):
             for base in secret.bases:
-                self.mask(base, how)
+                self.mask(base, how, seen)
         if how in ("lines", "deep") and secret.kind == "derived" and every_value(secret.text):
             for base in secret.bases:
-                self.mask(base, "deep")
+                self.mask(base, "deep", seen)
 
-    def masked(self, secret):
+    def masked(self, secret, known_masks=None):
         """Return how the secret is masked now, or None."""
+        known_masks = {} if known_masks is None else known_masks
+        if secret.key not in known_masks:
+            known_masks[secret.key] = self.find_mask(secret, known_masks)
+        return known_masks[secret.key]
+
+    def find_mask(self, secret, known_masks):
         how = self.state.masks.get(secret.key)
         if how:
             return how
-        found = [self.masked(base) for base in secret.bases]
+        found = [self.masked(base, known_masks) for base in secret.bases]
         if not found or None in found:
             return None
         if secret.kind == "pick":
@@ -1147,7 +1205,7 @@ class Evaluator:
                 if not isinstance(piece, str):
                     row.append(piece)
                     if isinstance(piece, Secret):
-                        self.env_write(piece, name, self.target_name(name, row), (first, line))
+                        self.env_write(piece, name, self.target_name(name, row[:20]), (first, line))
                     continue
                 texts = piece.split("\n")
                 row.append(texts[0])
@@ -1194,8 +1252,11 @@ class Evaluator:
         else:
             verb = "is" if sure and secret.sure else "may be"
             message = f"{subject} {verb} written to {name} from {origin} without being masked first."
+        # The output of an unknown command that got a masked value: often a URL or an id.
+        weak = not secret.sure and bool(secret.bases) and all(self.masked(base) for base in secret.bases)
         lines = frozenset(self.current + tuple(anchors))
-        self.findings.setdefault((line, name, target, secret.key), (Finding(line, lines, message, bool(how)), secret))
+        finding = Finding(line, lines, message, bool(how) or weak)
+        self.findings.setdefault((line, name, target, secret.key), (finding, secret))
 
     def report(self):
         """The findings, with a hint where the mask comes too late. One per line and message."""
@@ -1203,7 +1264,11 @@ class Evaluator:
         for finding, secret in self.findings.values():
             message = finding.message
             if not finding.warning:
-                if self.masked(secret):
+                try:
+                    late = self.masked(secret)
+                except RecursionError:
+                    late = None
+                if late:
                     message += " The mask comes after the write."
                 message += (
                     f" Print ::add-mask:: for this value before the write, or load it with {SHARED_ACTION}."
@@ -1216,7 +1281,7 @@ class Evaluator:
         for part in word.parts:
             if isinstance(part, Proc) and part.direction == ">":
                 def run(value, body=part.body):
-                    self.subshell(body, Streams(tuple(value), streams.out, streams.err))
+                    self.subshell(body, streams.copy(stdin=tuple(value)))
 
                 return Call(run)
         return self.open_value(self.expand(word, streams), streams, first, line)
@@ -1266,10 +1331,10 @@ class Evaluator:
             if item.op == "<&":
                 continue
             target = item.target.raw
-            if item.op == ">&" and target.rstrip("-") in ("", "1", "2") or target.isdigit() and item.op == ">&":
-                sink = {"1": streams.out, "2": streams.err}.get(target.rstrip("-"), Discard())
+            if item.op == ">&" and re.fullmatch(r"\d*-?", target):
+                open_sinks = {**streams.others, "1": streams.out, "2": streams.err}
+                sink = open_sinks.get(target.rstrip("-"), Discard())
             else:
-                value = None
                 if any(isinstance(part, Proc) for part in item.target.parts):
                     sink = self.open(item.target, streams, first, item.line)
                 else:
@@ -1280,6 +1345,8 @@ class Evaluator:
                 streams.out = sink
             if item.fd == "2" or both:
                 streams.err = sink
+            if item.fd not in ("0", "1", "2"):
+                streams.others[item.fd] = sink
         return streams
 
     # Words.
@@ -1298,13 +1365,20 @@ class Evaluator:
                 if isinstance(part, Proc) and part.direction == ">":
                     continue
                 output = strip_newlines(self.capture(part.body, streams))
+                found = secrets_in(output)
+                if len(found) > 1 and not "".join(p for p in output if isinstance(p, str)).strip():
+                    if len(found) == sum(not isinstance(p, str) for p in output):
+                        output = (self.secret("pick", found, ""),)  # $(if a; then read x; else read y; fi)
                 if not output:
                     output = (Unknown(f"{self.versioned(part.raw)} @{part.at}"),)
                 value.extend(output)
             elif isinstance(part, Array):
                 for index, item in enumerate(part.words):
                     value.extend((" ",) if index else ())
-                    value.extend(self.expand(item, streams))
+                    piece = self.expand(item, streams)
+                    if piece and isinstance(piece[0], str):  # ([key]=value)
+                        piece = (re.sub(r"^\[[^\]]*\]=", "", piece[0]),) + piece[1:]
+                    value.extend(p for p in piece if p != "")
             else:
                 mention = re.search(r"\bgithub\.(env|output)\b|\bGITHUB_(ENV|OUTPUT)\b", part.text)
                 if mention:
@@ -1327,6 +1401,9 @@ class Evaluator:
             return (self.secret("pick", held, "", sure=False),) if held else (Unknown("!" + name),)
         if name in self.state.vars:
             value = self.state.vars[name][0]
+            found = secrets_in(value)
+            if part.index not in ("", "[@]", "[*]") and len(found) > 1:  # one of them, not known which
+                value = (self.secret("pick", found, self.versioned(f"${name}{part.index}")),)
         elif self.state.unread and re.match(r"[A-Za-z_]", name):
             value = (self.secret("line", self.state.unread, name, sure=False),)
         else:
@@ -1335,7 +1412,7 @@ class Evaluator:
             default = self.expand_parts(part.default, streams)
             if "+" in part.op:
                 return default if secrets_in(default) else (Unknown(name + "+"),)
-            if secrets_in(default) and not secrets_in(value):
+            if not secrets_in(value) and any(isinstance(p, (Secret, EnvFile)) for p in default):
                 value = default
             if "=" in part.op:
                 self.assign(name, value)
@@ -1376,7 +1453,10 @@ class Evaluator:
     def subshell(self, body, streams):
         """Run a list whose variables do not survive. Its masks and files do."""
         before, ended = dict(self.state.vars), self.state.ended
+        self.spend(len(before) // 50)
+        scopes, self.scopes = self.scopes, []
         self.run_list(body, streams)
+        self.scopes = scopes
         self.state.vars, self.state.ended = before, ended
 
     def capture(self, body, streams):
@@ -1387,7 +1467,7 @@ class Evaluator:
             if isinstance(only, Simple) and not only.words and not only.assigns and only.redirects:
                 return self.redirect(only.redirects, streams, only.first).stdin
         current = self.current
-        self.subshell(body, Streams(streams.stdin, output, streams.err))
+        self.subshell(body, streams.copy(out=output))
         self.current = current
         return self.limit(tuple(output.value))
 
@@ -1410,7 +1490,7 @@ class Evaluator:
             if self.state.ended:
                 return
             self.run_pipeline(pipeline, streams)
-            if test or operator == "||":
+            if test or operator == "||" or self.state.ended:
                 self.state = self.merge([self.state, skipped])
             previous = pipeline
 
@@ -1431,7 +1511,7 @@ class Evaluator:
                 while found:
                     secret = found.pop()
                     keys.add(secret.key)
-                    if secret.kind in ("line", "escaped"):  # masking it masks its bases too
+                    if covers_bases(secret):
                         found.extend(secret.bases)
                 state.empty |= keys
                 self.versions += 1
@@ -1448,6 +1528,7 @@ class Evaluator:
         return merged
 
     def merge_two(self, one, two):
+        self.spend((len(one.vars) + len(two.vars)) // 5)
         new = State()
         for name in list(one.vars) + [name for name in two.vars if name not in one.vars]:
             a, b = one.vars.get(name), two.vars.get(name)
@@ -1474,6 +1555,34 @@ class Evaluator:
         new.unread = one.unread + tuple(s for s in two.unread if s not in one.unread)
         return new
 
+    def leave(self, kind):
+        """break, continue or return: keep the state for the end of the loop or function."""
+        for scope, states in reversed(self.scopes):
+            if scope == kind:
+                states.append(self.state.copy())
+                self.spend(len(self.state.vars) // 5)
+                break
+            if scope == "function":
+                break
+        self.state.ended = True
+
+    def enter(self, kind, run, older):
+        """Run a loop round or a function, and merge the states that left it early.
+
+        older: the highest key of a secret from before the loop or function.
+        """
+        self.scopes.append((kind, []))
+        run()
+        _, states = self.scopes.pop()
+        for state in states:
+            # `[ "$line" = x ] && continue` before a mask: the mask still counts for a value from
+            # before the loop, as the skipped round is one that has nothing to mask.
+            for key, how in self.state.masks.items():
+                if key <= older:
+                    state.masks.setdefault(key, how)
+        self.state = self.merge([self.state] + states)
+        self.state.ended = False
+
     def either(self, a, b):
         if a == b:
             return a
@@ -1491,18 +1600,19 @@ class Evaluator:
         stdin = streams.stdin
         for index, command in enumerate(pipeline.commands):
             before, ended = dict(self.state.vars), self.state.ended
+            self.spend(len(before) // 50)
+            scopes, self.scopes = self.scopes, []
             if index == len(pipeline.commands) - 1:
-                self.run_command(command, Streams(stdin, streams.out, streams.err))
+                self.run_command(command, streams.copy(stdin=stdin))
             else:
                 output = Capture()
-                self.run_command(command, Streams(stdin, output, streams.err))
+                self.run_command(command, streams.copy(stdin=stdin, out=output))
                 stdin = self.limit(tuple(output.value))
+            self.scopes = scopes
             self.state.vars, self.state.ended = before, ended
 
     def run_command(self, command, streams):
-        self.steps += 1
-        if self.steps > MAX_STEPS:
-            raise ParseError("the block is too complex to follow")
+        self.spend(1)
         if isinstance(command, Function):
             self.functions[command.name] = command.body
             return
@@ -1553,14 +1663,14 @@ class Evaluator:
                 rounds.append((self.secret("line", found, "for"),) if found else value)
             rounds = rounds or [None]
         self.in_loop += 1
+        older = len(self.keys)
         # Twice at least, for what one round leaves to the next.
         for value in rounds if len(rounds) > 1 else rounds * 2:
             if value is not None:
                 self.assign(command.name, value)
             if command.condition is not None:
                 self.run_list(command.condition, streams)
-            self.run_list(command.body, streams)
-            self.state.ended = False
+            self.enter("loop", lambda: self.run_list(command.body, streams), older)
         self.in_loop -= 1
 
     def run_case(self, command, streams):
@@ -1588,9 +1698,8 @@ class Evaluator:
         for key in "@*":
             self.assign(key, tuple(everything[:-1]))
         self.calls.append(name)
-        self.run_command(body, streams)
+        self.enter("function", lambda: self.run_command(body, streams), len(self.keys))
         self.calls.pop()
-        self.state.ended = False
         for key, value in saved.items():
             self.state.vars.pop(key, None)
             if value:
@@ -1615,6 +1724,7 @@ class Evaluator:
         self.current = (command.first, command.last)
         if words[0].raw == "exec" and len(words) == 1:
             streams.stdin, streams.out, streams.err = inner.stdin, inner.out, inner.err
+            streams.others = inner.others
             return
         while len(words) > 1 and words[0].raw in WRAPPERS:
             words, values = words[1:], values[1:]
@@ -1636,12 +1746,16 @@ class Evaluator:
             self.call_function(name, self.functions[name], arguments, streams)
         elif name in ("echo", "printf"):
             self.echo(name, arguments, streams)
-        elif name in ("exit", "return", "break", "continue"):
+        elif name == "exit":
             self.state.ended = True
+        elif name in ("return", "break", "continue"):
+            self.leave("function" if name == "return" else "loop")
         elif name in ("export", "local", "declare", "typeset", "readonly"):
-            for word in words[1:]:
+            for word, value in zip(words[1:], arguments):
                 if ASSIGNMENT.match(word.raw):
                     self.assignment(word, streams)
+                else:  # export $(...): any variable may hold it
+                    self.add_unread(secrets_in(value))
         elif name == "unset":
             for value in arguments:
                 self.state.vars.pop(literal(value), None)
@@ -1744,13 +1858,20 @@ class Evaluator:
         found = secrets_in(value)
         # One name outside a loop takes the value as it is; it has one line or is cut to one.
         whole = len(names) == 1 and name == "read" and not self.in_loop
-        for target in names or (["REPLY"] if name == "read" else ["MAPFILE"]):
+        names = names or (["REPLY"] if name == "read" else ["MAPFILE"])
+        for target in names:
             if not found:
                 self.assign(target, (Unknown(f"{target} read {self.versions}"),))
             elif whole:
                 self.assign(target, value)
             else:
-                self.assign(target, (self.secret("line", found, "" if self.in_loop or name != "read" else target),))
+                # Masking one field does not mask the others. In a loop, `read key value` is taken
+                # to mask the whole line when it masks the last field.
+                every_line = name != "read" or self.in_loop and target == names[-1]
+                self.assign(target, (self.secret("line", found, "" if every_line else target),))
+
+    def add_unread(self, found):
+        self.state.unread += tuple(s for s in found if s not in self.state.unread)
 
     def evaluate(self, name, arguments, streams):
         joined = []
@@ -1761,7 +1882,7 @@ class Evaluator:
         if name != "eval":
             found += secrets_in(self.state.files.get(text.strip(), ()))
         if found:
-            self.state.unread += tuple(s for s in found if s not in self.state.unread)
+            self.add_unread(found)
         elif name == "eval":
             self.nested(text, streams)
 
@@ -1769,6 +1890,9 @@ class Evaluator:
         """Run a script given as text (eval, bash -c, bash with a here-document)."""
         if len(self.calls) > 20:
             return
+        if len(text) > MAX_NESTED:
+            raise ParseError("the block is too complex to follow")
+        self.spend(len(text) // 20)
         body = Parser(text, [self.current[0]] * len(text)).parse()
         self.calls.append("")
         self.run_list(body, streams)
@@ -1789,16 +1913,20 @@ class Evaluator:
             return
 
         if name in ("bash", "sh", "dash", "zsh"):
-            script = None
+            script, positional = None, []
             options = [literal(value) for value in values[1:]]
             flag = next((i for i, o in enumerate(options) if re.fullmatch(r"-\w*c", o)), None)
             if flag is not None and flag + 1 < len(options):
-                script = values[flag + 2]
+                script, positional = values[flag + 2], values[flag + 4:]
             elif all(o.startswith("-") for o in options):
                 script = streams.stdin
             if script is not None and not secrets_in(script):
                 before, ended = dict(self.state.vars), self.state.ended
+                scopes, self.scopes = self.scopes, []
+                for index, value in enumerate(positional[:9]):
+                    self.assign(str(index + 1), value)
                 self.nested(literal(script), streams)
+                self.scopes = scopes
                 self.state.vars, self.state.ended = before, ended
                 return
 
@@ -1821,6 +1949,14 @@ class Evaluator:
                     held.extend(secrets_in(value))
             if READ_IN_TEXT.search(code):
                 held.append(self.secret("read", (), self.versioned(raw), f"in {base} code", words[0].line, False))
+        if name in ENVIRONMENT:
+            held = [secret for value, _ in self.state.vars.values() for secret in secrets_in(value)]
+            if held:  # not known which variables are exported and printed
+                streams.out.write((self.secret("pick", held + stdin, "env", sure=False), "\n"))
+                return
+        if name in ("grep", "egrep", "sort") and stdin and all(s.kind == "pick" and s.text == "env" for s in stdin):
+            streams.out.write(streams.stdin)  # whole KEY=value lines
+            return
         inputs = arguments + stdin + named + held
 
         # An env file named in the arguments, or in code: cp, sed -i, python.
@@ -1835,6 +1971,8 @@ class Evaluator:
             if named:
                 self.state.files[literal(values[-1])] = tuple(named)
             return
+        if name in SILENT:
+            return
         if consumer or name in ("grep", "egrep", "fgrep", "rg") and re.search(r"\s-\w*[qcl]", raw):
             streams.out.write((Unknown(f"{self.versioned(raw)} {words[0].line}"), "\n"))
             return
@@ -1848,11 +1986,24 @@ class Evaluator:
         else:
             output = self.secret("escaped" if escapes(raw) else "derived", inputs, text, sure=text_tool)
         if in_place:
-            for value in values[1:]:
-                if literal(value) in self.state.files:
-                    self.state.files[literal(value)] = (output,)
+            edited = [literal(value) for value in values[1:] if literal(value) in self.state.files]
+            for file in edited or [literal(values[-1])]:
+                self.state.files[file] = (output,)
             return
         streams.out.write((output, "\n"))
+
+
+def covers_bases(secret):
+    """Whether a mask of this value also hides the value it was made from."""
+    if secret.kind == "derived":  # ${line#*=} is the value of a KEY=value line
+        return secret.text == "#*="
+    return secret.kind == "escaped" or secret.kind == "line" and secret.text in LOOP_TEXTS
+
+
+def picks_field(text):
+    """Whether a jq filter that prints masks does so for one field only, as in .password."""
+    return bool(re.match(r"\s*(?:jq|yq)\b", text)) and not every_value(text) and bool(
+        re.search(r"\.[A-Za-z_\[\"]", text))
 
 
 def every_value(text):
@@ -1873,27 +2024,30 @@ def is_test(pipeline):
 def store_command(values):
     """Return the name of the secret store command in the argv, or None."""
     argv = [text for value in values for text in literal(value).split() or [""]]
+    tried = set()
     for index, text in enumerate(argv):
         program = re.sub(r"-cli$", "", os.path.basename(text).split(":")[0])
         for command, path in STORE_COMMANDS:
-            if program != command:
+            # What does not match after the first `aws` does not match after a later one either.
+            if program != command or path in tried:
                 continue
+            short_verb = command in ("vault", "op")  # only options may come before it
+            if not short_verb:
+                tried.add(path)
             rest = argv[index + 1:]
             position, matched = 0, []
             for step in path:
                 options = step if isinstance(step, tuple) else (step,)
                 while position < len(rest) and rest[position] not in options:
+                    if short_verb and not matched and not rest[position].startswith("-"):
+                        position = len(rest)
+                        break
                     position += 1
                 if position == len(rest):
                     break
                 matched.append(rest[position])
                 position += 1
             if len(matched) != len(path):
-                continue
-            # vault and op have short verbs: only options may come before them.
-            if command in ("vault", "op") and any(
-                not text.startswith("-") for text in rest[:rest.index(matched[0])]
-            ):
                 continue
             if matched[0] == "ssm" and not any(t.split("=")[0] == "--with-decryption" for t in rest):
                 continue
@@ -1945,13 +2099,17 @@ def check_block(block):
     if re.search(r"\$env:\w", block.text, re.I):
         return opaque_finding(block, "it looks like PowerShell")
     evaluator = Evaluator(block)
+    why = None
     try:
         evaluator.run()
     except ParseError as error:
-        return evaluator.report() or opaque_finding(block, str(error))
+        why = str(error)
     except RecursionError:
-        return evaluator.report() or opaque_finding(block, "it is nested too deeply")
+        why = "it is nested too deeply"
     findings = evaluator.report()
+    if why:  # the rest of the block was not followed, so what was found before is not all
+        reported = {f.line for f in findings if not f.warning}
+        findings += [f for f in opaque_finding(block, why) if f.line not in reported]
     if not block.literal:
         # A one-line or folded script has no place for a comment of its own.
         findings = [f._replace(anchors=f.anchors | {block.key_line}) for f in findings]
@@ -1962,18 +2120,16 @@ def find_exceptions(source):
     """Return {comment line: (reason or None, the lines it covers)}."""
     rows = source.split("\n")
     found = {}
-    for index, row in enumerate(rows):
+    after = len(rows)  # the next row that is not a comment
+    for index in range(len(rows) - 1, -1, -1):
+        row = rows[index]
+        comment = row.lstrip().startswith("#")
+        after = after if comment else index
         match = EXCEPTION.search(row.rstrip("\r"))
         if not match:
             continue
         reason = re.match(r"--\s*(\S.*)$", match.group(1).strip())
-        covered = index + 1
-        if row.lstrip().startswith("#"):
-            after = index + 1
-            while after < len(rows) and rows[after].lstrip().startswith("#"):
-                after += 1
-            covered = after + 1
-        found[index + 1] = (reason.group(1).strip() if reason else None, covered)
+        found[index + 1] = (reason.group(1).strip() if reason else None, after + 1)
     return found
 
 
@@ -1984,9 +2140,12 @@ def check_source(source):
     for block in flows:
         findings.extend(opaque_finding(block, "a {run: ...} mapping"))
     exceptions = find_exceptions(source)
+    covers = {}
+    for line, (_, covered) in sorted(exceptions.items()):
+        covers.setdefault(covered, []).append(line)
     kept, accepted, used = [], [], set()
     for finding in findings:
-        covering = [line for line, (_, covered) in exceptions.items() if covered in finding.anchors]
+        covering = [line for anchor in sorted(finding.anchors) for line in covers.get(anchor, ())]
         used.update(covering)
         reasons = [exceptions[line][0] for line in covering if exceptions[line][0]]
         if reasons:
@@ -2106,6 +2265,10 @@ def main(argv=None):
             findings, exceptions, count = check_source(read_source(files[path]))
         except ScanError as error:
             annotate("error", str(error), path)
+            errors += 1
+            continue
+        except Exception as error:  # a bug in this script must not look like a finding or a pass
+            annotate("error", f"internal error in the check: {type(error).__name__}", path)
             errors += 1
             continue
         blocks += count
