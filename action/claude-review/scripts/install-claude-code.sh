@@ -27,23 +27,18 @@ fi
 installer="$RUNNER_TEMP/agent-ci-claude-install.sh"
 executable="$HOME/.local/bin/claude" # where Anthropic's installer puts it
 
+# About three minutes at worst (3 x 20 s download, 100 s install), so that the fallback still fits in
+# the 13 minutes a CodeBuild lane has.
 limit=()
-if command -v timeout >/dev/null; then limit=(timeout --kill-after=10 120); fi
+if command -v timeout >/dev/null; then limit=(timeout --kill-after=10 90); fi
 
-install() {
-  # The installer checks the binary against the SHA-256 in the release manifest.
-  curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 60 \
+# The installer checks the binary against the SHA-256 in the release manifest.
+if curl -fsSL --retry 2 --retry-all-errors --retry-delay 3 --connect-timeout 10 --max-time 20 \
     -o "$installer" https://claude.ai/install.sh \
-    && ${limit[@]+"${limit[@]}"} bash "$installer" "$CLAUDE_CODE_VERSION" \
-    && version=$("$executable" --version)
-}
-
-for attempt in 1 2; do
-  if install; then
-    echo "executable=$executable" >> "$GITHUB_OUTPUT"
-    echo "install-claude-code: $version"
-    exit 0
-  fi
-  echo "install-claude-code: attempt $attempt failed" >&2
-done
-echo "::warning title=Claude review::could not install Claude Code $CLAUDE_CODE_VERSION; using the version claude-code-action pins, so the review may use an older model"
+  && ${limit[@]+"${limit[@]}"} bash "$installer" "$CLAUDE_CODE_VERSION" \
+  && version=$("$executable" --version); then
+  echo "executable=$executable" >> "$GITHUB_OUTPUT"
+  echo "install-claude-code: $version"
+else
+  echo "::warning title=Claude review::could not install Claude Code $CLAUDE_CODE_VERSION; using the version claude-code-action pins, so the review may use an older model"
+fi
