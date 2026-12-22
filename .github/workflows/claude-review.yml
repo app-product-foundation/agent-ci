@@ -128,8 +128,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false # Claude reaches GitHub only through gh with the action's token
 
-      # agent-ci action ref (content of v1.1.0); see the header.
-      - uses: app-product-foundation/agent-ci/action/claude-review@dc67cd1d89c6eb8aaa4f3b00fb03463081f98dc5 # v1.1.0
+      # agent-ci action ref (content of v1.2.0); see the header.
+      - uses: app-product-foundation/agent-ci/action/claude-review@eda6f1bad2d363b482ae52543ec2ecc746e29e8f # v1.2.0
         with:
           lane: code
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -158,8 +158,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false # Claude reaches GitHub only through gh with the action's token
 
-      # agent-ci action ref (content of v1.1.0); see the header.
-      - uses: app-product-foundation/agent-ci/action/claude-review@dc67cd1d89c6eb8aaa4f3b00fb03463081f98dc5 # v1.1.0
+      # agent-ci action ref (content of v1.2.0); see the header.
+      - uses: app-product-foundation/agent-ci/action/claude-review@eda6f1bad2d363b482ae52543ec2ecc746e29e8f # v1.2.0
         with:
           lane: security
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
