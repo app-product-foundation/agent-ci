@@ -52,7 +52,7 @@ permissions:
   issues: read
 jobs:
   claude:
-    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.1.0> # v1.1.0
+    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.2.0> # v1.2.0
     with:
       product-skill: .agents/skills/<product>-dev/SKILL.md
       merge-verdict: false
@@ -63,7 +63,7 @@ jobs:
 Pin the full commit SHA of the release tag, with the tag as a comment, as for every other action:
 
 ```sh
-gh api repos/app-product-foundation/agent-ci/commits/v1.1.0 --jq .sha
+gh api repos/app-product-foundation/agent-ci/commits/v1.2.0 --jq .sha
 ```
 
 Then:
@@ -90,7 +90,8 @@ A product that needs its own job layout can call the composite action directly:
 | `rules-ref` | `base` | Where `AGENTS.md`, the skill and `product-prompt` are read from: `base` (the PR's base commit, recommended) or `head`. |
 | `merge-verdict` | `false` | Append the [merge verdict](prompts/review/verdict.md) that `agent-merge-check` reads. |
 | `allowed-author` | `Kazy1014` | The only PR author and actor the reviews run for. Callers under another owner set their own. |
-| `model` | `claude-sonnet-5-5` | Claude model. |
+| `model` | `sonnet` | Claude model. The alias follows the newest Sonnet; a full ID such as `claude-sonnet-5-6` pins one. See [Model](#model). |
+| `claude-code-version` | `latest` | Claude Code version: `latest`, `stable`, `X.Y.Z`, or `bundled` (the one `claude-code-action` pins). |
 | `runner` | `"ubuntu-latest"` | `runs-on` as JSON: a string or a list of labels. A bare label also works. |
 | `codebuild-project` | `""` | When set, run on `codebuild-<project>-<run id>-<attempt>` with `image:<codebuild-image>` instead of `runner`. |
 | `codebuild-image` | `arm-lambda-nodejs24` | CodeBuild image label. |
@@ -101,6 +102,16 @@ Secret: `CLAUDE_CODE_OAUTH_TOKEN` (optional; without it the reviews skip).
 
 The lane jobs need `contents: read`, `pull-requests: write` and `issues: read`, so the caller must
 grant at least those.
+
+#### Model
+
+The reviews use the newest Sonnet without a release here or a bump in the product. Claude Code
+resolves the `sonnet` alias, and only a recent version knows a new model, so each lane installs the
+latest Claude Code. If that install fails, the lane warns and uses the version `claude-code-action`
+pins, whose `sonnet` can be an older model. The log of the review step shows the model that ran.
+
+To keep a product on one model, set both `model` (a full ID) and `claude-code-version`. Why the CLI is
+not pinned: [ADR 0004](docs/adr/0004-latest-model-and-cli.md).
 
 #### Product prompt
 
@@ -185,7 +196,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::<account-id>:role/<role>
           aws-region: us-east-1
-      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.1.0> # v1.1.0
+      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.2.0> # v1.2.0
         with:
           parameter-name: /example/app/token
           env-name: APP_TOKEN
@@ -252,7 +263,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.1.0> # v1.1.0
+      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.2.0> # v1.2.0
 ```
 
 It scans the workflows and composite actions under `.github/`, and annotates the file and line of each

@@ -38,9 +38,13 @@ inputs:
     required: false
     default: "false"
   model:
-    description: "Claude model."
+    description: "Claude model: an alias such as sonnet (the newest Sonnet), or a full model ID to pin one."
     required: false
-    default: claude-sonnet-5-5
+    default: sonnet
+  claude-code-version:
+    description: "Claude Code version: latest, stable, X.Y.Z, or bundled (the one claude-code-action pins)."
+    required: false
+    default: latest
   comment-language:
     description: "Language of the review comment: en or ja."
     required: false
@@ -74,6 +78,14 @@ runs:
       id: tools
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/scripts/install-tools.sh"
+
+    # The CLI decides which model an alias such as `sonnet` means.
+    - name: Install Claude Code
+      id: claude-code
+      shell: bash
+      env:
+        CLAUDE_CODE_VERSION: ${{ inputs.claude-code-version }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/install-claude-code.sh"
 
     - name: Check out the rules from the base commit
       id: rules
@@ -162,6 +174,7 @@ runs:
       id: claude
       with:
         path_to_bun_executable: ${{ steps.tools.outputs.bun }}
+        path_to_claude_code_executable: ${{ steps.claude-code.outputs.executable }} # empty: its own
         claude_code_oauth_token: ${{ inputs.claude-code-oauth-token }}
         github_token: ${{ inputs.github-token }}
         claude_args: >-

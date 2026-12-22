@@ -41,9 +41,13 @@ on:
         type: string
         default: Kazy1014
       model:
-        description: "Claude model."
+        description: "Claude model: an alias such as sonnet (the newest Sonnet), or a full model ID to pin one."
         type: string
-        default: claude-sonnet-5-5
+        default: sonnet
+      claude-code-version:
+        description: "Claude Code version: latest, stable, X.Y.Z, or bundled (the one claude-code-action pins)."
+        type: string
+        default: latest
       runner:
         description: 'runs-on value as JSON (a string or a list of labels), for example "ubuntu-latest".'
         type: string
@@ -134,6 +138,7 @@ jobs:
           rules-ref: ${{ inputs.rules-ref }}
           merge-verdict: ${{ inputs.merge-verdict }}
           model: ${{ inputs.model }}
+          claude-code-version: ${{ inputs.claude-code-version }}
           comment-language: ${{ inputs.comment-language }}
 
   security:
@@ -163,4 +168,5 @@ jobs:
           rules-ref: ${{ inputs.rules-ref }}
           merge-verdict: ${{ inputs.merge-verdict }}
           model: ${{ inputs.model }}
+          claude-code-version: ${{ inputs.claude-code-version }}
           comment-language: ${{ inputs.comment-language }}
