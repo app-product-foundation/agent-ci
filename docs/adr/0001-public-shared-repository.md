@@ -27,7 +27,8 @@ organizations. Product review viewpoints stay in each product (`AGENTS.md`, the 
 `.github/claude-review.md`).
 
 Products pin a release by full commit SHA with a `# vX.Y.Z` comment, and Dependabot proposes
-bumps, so a change here never silently changes every product's review.
+bumps, so a change here never silently changes every product's review. (The Claude model and the
+Claude Code version are the exception since [ADR 0004](0004-latest-model-and-cli.md).)
 
 ## Why public is safe
 

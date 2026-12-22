@@ -2,6 +2,19 @@
 
 Each release says whether the review output changes. Prompt changes are behaviour changes.
 
+## [1.2.0] - 2026-12-22
+
+The reviews always use the newest Sonnet (app-product-foundation/agent-ci#25). **Review output
+changes:** the model moves from Sonnet 5.5 to the newest one, Sonnet 5.6 today, and later moves on by
+itself. The prompts, the comment format, the verdict marker and the check names are the same.
+
+- `model` defaults to the alias `sonnet` instead of `claude-sonnet-5-5`.
+- New input `claude-code-version`, default `latest`: each lane installs the latest Claude Code, because
+  the CLI decides what `sonnet` means. If the install fails, the lane warns and uses the version
+  `claude-code-action` pins.
+- To keep the old behaviour, set `model: claude-sonnet-5-5` and `claude-code-version: bundled`.
+- ADR 0004 records why the CLI is not pinned.
+
 ## [1.1.0] - 2026-12-21
 
 Two actions that keep run-time secrets out of job logs (app-product-foundation/agent-ci#21). **Review
