@@ -55,7 +55,7 @@ jobs:
       - name: render-prompt tests
         run: python3 -m unittest discover -s tests -v
       - name: Python syntax
-        run: python3 -m py_compile action/*/scripts/*.py
+        run: python3 -m py_compile action/*/scripts/*.py scripts/*.py
 
   # Runs the action against a stub `aws`: no credentials, and a fake value. The hosted log is the
   # proof of the masking, because the runner prints APP_TOKEN in the header of the last step. So

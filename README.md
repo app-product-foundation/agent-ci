@@ -53,8 +53,9 @@ permissions:
   issues: read
 jobs:
   claude:
-    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.3.3> # v1.3.3
+    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.3.4> # v1.3.4
     with:
+      allowed-author: <your GitHub login>   # the only author whose pull requests are reviewed
       product-skill: .agents/skills/<product>-dev/SKILL.md
       merge-verdict: false
     secrets:
@@ -64,7 +65,7 @@ jobs:
 Pin the full commit SHA of the release tag, with the tag as a comment, as for every other action:
 
 ```sh
-gh api repos/app-product-foundation/agent-ci/commits/v1.3.3 --jq .sha
+gh api repos/app-product-foundation/agent-ci/commits/v1.3.4 --jq .sha
 ```
 
 Then:
@@ -90,7 +91,7 @@ A product that needs its own job layout can call the composite action directly:
 | `product-prompt` | `.github/claude-review.md` | Optional product prompt; see below. |
 | `rules-ref` | `base` | Where `AGENTS.md`, the skill and `product-prompt` are read from: `base` (the PR's base commit, recommended) or `head`. |
 | `merge-verdict` | `false` | Append the [merge verdict](prompts/review/verdict.md) that `agent-merge-check` reads. |
-| `allowed-author` | `Kazy1014` | The only PR author and actor the reviews run for. Callers under another owner set their own. |
+| `allowed-author` | `Kazy1014` | The only PR author and actor the reviews run for. Set your own login: for everyone else the jobs are skipped, without a message. |
 | `model` | `sonnet` | Claude model. The alias follows the newest Sonnet; a full ID such as `claude-sonnet-5-6` pins one. See [Model](#model). |
 | `claude-code-version` | `latest` | Claude Code version: `latest`, `stable`, `X.Y.Z`, or `bundled` (the one `claude-code-action` pins). |
 | `runner` | `"ubuntu-latest"` | `runs-on` as JSON: a string or a list of labels. A bare label also works. |
@@ -203,7 +204,7 @@ permissions:
   actions: read   # finds the earlier run that passed the same tree
 jobs:
   checks:
-    uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.3> # v1.3.3
+    uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.4> # v1.3.4
     with:
       check-commands: |
         pnpm format:check
@@ -257,7 +258,7 @@ Pin the SHA of the release tag as for the review. Then:
      actions: read   # needed here too, or the workflow does not start
    jobs:
      checks:
-       uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.3> # v1.3.3
+       uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.4> # v1.3.4
        with:
          run-all: true   # no path rules, no reuse: every check, the full E2E and the audit
          # ... the same commands as in ci.yml
@@ -380,6 +381,19 @@ uses no pnpm or browser cache.
     : {},
   ```
 
+**In a public repository, do not run pull requests from forks on CodeBuild.** The checks run the pull
+request's own code: its scripts, its tests and its dependencies. On a GitHub-hosted runner that is a
+throwaway machine without secrets. On CodeBuild it is a machine in your AWS account, with the project's
+service role and network. Use hosted runners for forks:
+
+```yaml
+codebuild-project: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '<project>' || '' }}
+```
+
+The author of a fork can edit this line in their pull request, so also require approval for workflow runs
+of all external contributors (Settings, Actions), read changes to `.github/` before you approve, and give
+the service role only what the build needs.
+
 #### More than one package
 
 A repository with several lockfiles calls the workflow once per package, in jobs with different names,
@@ -425,7 +439,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::<account-id>:role/<role>
           aws-region: us-east-1
-      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.3.3> # v1.3.3
+      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.3.4> # v1.3.4
         with:
           parameter-name: /example/app/token
           env-name: APP_TOKEN
@@ -492,7 +506,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.3.3> # v1.3.3
+      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.3.4> # v1.3.4
 ```
 
 It scans the workflows and composite actions under `.github/`, and annotates the file and line of each
@@ -598,10 +612,13 @@ python3 -I action/check-secret-masking/scripts/check-secret-masking.py --extra-p
 exported variable is exact.
 [`dogfood-review.yml`](.github/workflows/dogfood-review.yml) reviews this repository's own pull
 requests with the reusable workflow from the PR, with `merge-verdict: true`.
+[`tool-versions.yml`](.github/workflows/tool-versions.yml) fails once a week when a tool that a script
+downloads is behind, because Dependabot does not see those versions.
 [`dogfood-checks.yml`](.github/workflows/dogfood-checks.yml) runs the shared checks on the small product in
 `tests/fixtures/checks-product`.
 
-Decisions are recorded in [`docs/adr/`](docs/adr/).
+How to propose a change and take in updates: [CONTRIBUTING.md](CONTRIBUTING.md). Decisions are recorded in
+[`docs/adr/`](docs/adr/).
 
 ## Security and licence
 
