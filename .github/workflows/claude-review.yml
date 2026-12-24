@@ -121,12 +121,12 @@ jobs:
     permissions:
       contents: read
       pull-requests: write # the action posts the review comment
-      issues: read # gh issue view, for the merge verdict
+      issues: read # the action reads the Issue the pull request closes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          persist-credentials: false # Claude reaches GitHub only through gh with the action's token
+          persist-credentials: false # the action reads the pull request with its own token
 
       # agent-ci action ref (content of v1.3.0); see the header.
       - uses: app-product-foundation/agent-ci/action/claude-review@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
@@ -151,12 +151,12 @@ jobs:
     permissions:
       contents: read
       pull-requests: write # the action posts the review comment
-      issues: read # gh issue view, for the merge verdict
+      issues: read # the action reads the Issue the pull request closes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          persist-credentials: false # Claude reaches GitHub only through gh with the action's token
+          persist-credentials: false # the action reads the pull request with its own token
 
       # agent-ci action ref (content of v1.3.0); see the header.
       - uses: app-product-foundation/agent-ci/action/claude-review@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0

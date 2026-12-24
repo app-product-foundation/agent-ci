@@ -53,7 +53,7 @@ permissions:
   issues: read
 jobs:
   claude:
-    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.3.0> # v1.3.0
+    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.3.1> # v1.3.1
     with:
       product-skill: .agents/skills/<product>-dev/SKILL.md
       merge-verdict: false
@@ -64,7 +64,7 @@ jobs:
 Pin the full commit SHA of the release tag, with the tag as a comment, as for every other action:
 
 ```sh
-gh api repos/app-product-foundation/agent-ci/commits/v1.3.0 --jq .sha
+gh api repos/app-product-foundation/agent-ci/commits/v1.3.1 --jq .sha
 ```
 
 Then:
@@ -143,6 +143,13 @@ reviewed against the previous rules, and its edit is reviewed as code.
 Claude Code also runs with `--setting-sources user`, so it does not load `CLAUDE.md` or `.claude/`
 settings from the checkout either.
 
+#### What Claude can reach
+
+A step before Claude writes the pull request, its diff and the Issues it closes to files, with Issue
+comments only from owners, members and collaborators. Claude reads those, the checkout and the rules with
+Read, Grep and Glob. It has no shell, no web tools, no MCP servers and no way to write; the action checks
+its final reply for secrets and posts it.
+
 ### How the prompt is built
 
 [`render-prompt.py`](action/claude-review/scripts/render-prompt.py) writes the prompt in a fixed
@@ -196,7 +203,7 @@ permissions:
   actions: read   # finds the earlier run that passed the same tree
 jobs:
   checks:
-    uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.0> # v1.3.0
+    uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.1> # v1.3.1
     with:
       check-commands: |
         pnpm format:check
@@ -250,7 +257,7 @@ Pin the SHA of the release tag as for the review. Then:
      actions: read   # needed here too, or the workflow does not start
    jobs:
      checks:
-       uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.0> # v1.3.0
+       uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.1> # v1.3.1
        with:
          run-all: true   # no path rules, no reuse: every check, the full E2E and the audit
          # ... the same commands as in ci.yml
@@ -398,7 +405,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::<account-id>:role/<role>
           aws-region: us-east-1
-      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.3.0> # v1.3.0
+      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.3.1> # v1.3.1
         with:
           parameter-name: /example/app/token
           env-name: APP_TOKEN
@@ -465,7 +472,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.3.0> # v1.3.0
+      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.3.1> # v1.3.1
 ```
 
 It scans the workflows and composite actions under `.github/`, and annotates the file and line of each

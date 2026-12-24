@@ -6,8 +6,8 @@ with the action's token. Before posting, the reply is checked for the secrets th
 credential-shaped strings. A reply that fails the check is not posted; a fixed notice is posted in
 its place, so the lane still leaves one comment and no merge verdict, and the step fails.
 
-This check is a second layer. The first is that Claude cannot read the secrets: the action denies
-its file tools under .git/ and /proc/, and its only shell commands are read-only gh subcommands.
+This check is a second layer. The first is that Claude cannot read the secrets: it has
+file tools only, which work inside the checkout and the prepared directories and not under .git/.
 
 Usage: post-comment.py --execution-file <file> --repository <owner/repo> --pr-number <n> --lane <lane>
 Secrets to look for are read from the environment variables named in SECRET_ENV. GH_TOKEN is the

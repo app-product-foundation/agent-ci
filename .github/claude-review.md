@@ -16,8 +16,8 @@ This repository is the shared review skeleton that other repositories pin. Check
 ## security
 
 Callers pass `CLAUDE_CODE_OAUTH_TOKEN` and grant `pull-requests: write`. Treat any change that lets
-pull request content reach a shell, widens Claude's allowed tools beyond read-only `gh` and file
-reads, or loosens the author, draft or same-repository gate as a vulnerability.
+pull request content reach a shell, gives Claude any tool besides Read, Grep and Glob or a
+directory outside the checkout, the rules and the prepared pull request, or loosens the author, draft or same-repository gate as a vulnerability.
 
 ## scope
 

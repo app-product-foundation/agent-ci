@@ -44,31 +44,31 @@ class ToolRestrictionTest(unittest.TestCase):
         self.assertIn("Read(//proc/**)", self.denied())
 
     def test_write_tools_are_denied(self):
-        for tool in ("Edit", "Write", "NotebookEdit"):
+        for tool in ("Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "mcp__*"):
             self.assertIn(tool, self.denied())
 
     def test_permission_mode_is_default(self):
         # claude-code-action puts --permission-mode auto before our claude_args; in auto mode a
-        # call outside --allowedTools may run. Ours must be the only mode in claude_args.
+        # call that needs permission may run. Ours must be the only mode in claude_args.
         modes = re.findall(r"--permission-mode (\S+)", claude_args())
         self.assertEqual(modes, ["default"])
 
-    def test_allowed_tools_are_read_only(self):
-        # No tool that writes: a tool that posts could send any file Claude can read. The action's
-        # post step posts the comment instead.
-        allowed = flag_values(claude_args(), "--allowedTools")
-        self.assertEqual(len(allowed), 1)
-        self.assertEqual(
-            allowed[0].split(","),
-            [
-                "Read",
-                "Grep",
-                "Glob",
-                "Bash(gh pr diff:*)",
-                "Bash(gh pr view:*)",
-                "Bash(gh issue view:*)",
-            ],
-        )
+    def test_only_file_tools_exist(self):
+        # A shell command, even `gh pr view`, can print the job's tokens or contact another host.
+        self.assertEqual(flag_values(claude_args(), "--tools"), ["Read,Grep,Glob"])
+
+    def test_nothing_is_allowed_by_name(self):
+        # `--allowedTools Read` would let Read open files outside the checkout and --add-dir.
+        self.assertNotRegex(claude_args(), r"--allowed-?[tT]ools")
+
+    def test_mcp_servers_are_not_loaded(self):
+        self.assertIn("--strict-mcp-config", claude_args().split())
+        self.assertNotIn("--mcp-config", claude_args().split())
+
+    def test_pull_request_is_prepared_before_claude(self):
+        text = ACTION.read_text(encoding="utf-8")
+        self.assertLess(text.index("scripts/prepare-pull-request.py"), text.index("id: claude\n"))
+        self.assertIn("--add-dir ${{ steps.pull-request.outputs.dir }}", claude_args())
 
     def test_checkout_settings_are_not_loaded(self):
         self.assertIn("--setting-sources user", claude_args())

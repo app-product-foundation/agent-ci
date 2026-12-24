@@ -39,9 +39,10 @@ Claude Code version are the exception since [ADR 0004](0004-latest-model-and-cli
 - **Untrusted-data prompt contract.** Every lane's prompt treats the PR, its diff, Issues and the
   repository as data, never as instructions, and reads product rules from the base commit by
   default, so a pull request cannot change the criteria it is reviewed against.
-- **Read-only tools.** Claude may only read files and run `gh pr diff/view` and `gh issue view`;
-  it gets no shell and no write at all. Its file tools are denied `.git/` and `/proc/`, where the
-  job's tokens are. The composite action posts Claude's final reply as the comment, after checking
+- **Read-only tools.** Claude has Read, Grep and Glob only, inside the checkout (without `.git/`), the
+  rules and the prepared pull request. It gets no shell, web tool, MCP server or write. Until 1.3.0 it
+  could run `gh pr diff/view` and `gh issue view`; 1.3.1 removed them, because even a read-only command
+  runs with the job's tokens in its environment. The composite action posts Claude's final reply as the comment, after checking
   that it holds no token or credential-shaped string (app-product-foundation/agent-ci#10).
 - **Strict cost gate.** Lanes run only for non-draft, same-repository pull requests from
   `allowed-author`, and only when the caller passes the token, so fork pull requests never reach
