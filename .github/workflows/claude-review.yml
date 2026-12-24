@@ -128,8 +128,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false # the action reads the pull request with its own token
 
-      # agent-ci action ref (content of v1.3.2); see the header.
-      - uses: app-product-foundation/agent-ci/action/claude-review@a6800a9f4a64b99d6c48b26a5afbd42f77a51d14 # v1.3.2
+      # agent-ci action ref (content of v1.3.3); see the header.
+      - uses: app-product-foundation/agent-ci/action/claude-review@d4d386c1f634aea263a8888e74432ed0e15a5589 # v1.3.3
         with:
           lane: code
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -158,8 +158,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false # the action reads the pull request with its own token
 
-      # agent-ci action ref (content of v1.3.2); see the header.
-      - uses: app-product-foundation/agent-ci/action/claude-review@a6800a9f4a64b99d6c48b26a5afbd42f77a51d14 # v1.3.2
+      # agent-ci action ref (content of v1.3.3); see the header.
+      - uses: app-product-foundation/agent-ci/action/claude-review@d4d386c1f634aea263a8888e74432ed0e15a5589 # v1.3.3
         with:
           lane: security
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
