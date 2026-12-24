@@ -28,11 +28,11 @@ runs:
     - name: Use a writable home
       if: runner.environment == 'self-hosted'
       shell: bash
-      run: |
+      run: | # zizmor: ignore[github-env] writes a fixed path under RUNNER_TEMP
         writable_home="$RUNNER_TEMP/home"
         mkdir -p "$writable_home"
         if [ -f "$HOME/.gitconfig" ]; then cp "$HOME/.gitconfig" "$writable_home/.gitconfig"; fi
-        echo "HOME=$writable_home" >> "$GITHUB_ENV" # zizmor: ignore[github-env] a fixed path under RUNNER_TEMP
+        echo "HOME=$writable_home" >> "$GITHUB_ENV"
 
     # On CodeBuild the store path differs in each build, so a cache never hits and only costs the
     # time of its upload.
