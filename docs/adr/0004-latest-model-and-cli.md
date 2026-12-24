@@ -38,5 +38,5 @@ version in each release: v1.0.289, used here, installs 2.1.331, and v1.0.298, it
 - A CLI release that breaks the review, or does not work with the older Agent SDK in the pinned
   `claude-code-action`, reaches every product at once. The reviews do not fail a pull request, and
   `claude-code-version: bundled` is the way back.
-- The tool restrictions are flags of the CLI (`--allowedTools`, `--disallowedTools`,
+- The tool restrictions are flags of the CLI (`--tools`, `--disallowedTools`, `--strict-mcp-config`,
   `--permission-mode`), so a CLI release that changes what they mean applies without a review here.

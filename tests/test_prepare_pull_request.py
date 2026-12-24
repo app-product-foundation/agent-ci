@@ -111,6 +111,23 @@ class PreparePullRequestTest(unittest.TestCase):
         self.assertIn("+two", self.read("pull-request.diff"))
         self.assertIn("1\t0\tpage.txt", self.read("changed-files.txt"))
 
+    def test_gitmodules_of_the_pull_request_does_not_hide_a_submodule_change(self):
+        def gitlink(sha):
+            git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{sha},vendor")
+            git(self.repo, "commit", "-q", "-m", "vendor")
+            return git(self.repo, "rev-parse", "HEAD")
+
+        gitlink("1" * 40)
+        self.commit(".gitmodules", '[submodule "vendor"]\n\tpath = vendor\n\turl = ../vendor\n')
+        base = git(self.repo, "rev-parse", "HEAD")
+        self.commit(".gitmodules",
+                    '[submodule "vendor"]\n\tpath = vendor\n\turl = ../vendor\n\tignore = all\n')
+        head = gitlink("2" * 40)
+        code, _ = self.run_script(**{"base-sha": base, "head-sha": head})
+        self.assertEqual(code, 0)
+        self.assertIn("+Subproject commit " + "2" * 40, self.read("pull-request.diff"))
+        self.assertIn("1\t1\tvendor", self.read("changed-files.txt"))
+
     def test_comments_of_outsiders_are_left_out(self):
         self.run_script()
         issue = self.read("issue-Example-example-7.md")

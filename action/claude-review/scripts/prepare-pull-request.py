@@ -20,7 +20,6 @@ GH_TOKEN is the token gh reads with.
 """
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -51,13 +50,14 @@ def gh_json(*args):
 
 
 def git_diff(workspace, base_sha, head_sha, *options):
-    # Attributes come from the base commit: a pull request could otherwise mark its files `-diff` and
-    # hide them from the review. Git before 2.40 ignores GIT_ATTR_SOURCE.
+    # The checkout is the pull request's, and it must not be able to hide a change from the review:
+    # - .gitattributes can mark files `-diff`, so attributes come from the base commit. An older Git
+    #   without --attr-source fails here, which is better than a diff with holes.
+    # - .gitmodules can set `ignore = all`, so submodule changes are always shown.
     done = subprocess.run(
-        ["git", "-C", workspace, "diff", "--no-color", "--no-ext-diff", "--no-textconv", *options,
-         f"{base_sha}...{head_sha}"],
+        ["git", "-C", workspace, f"--attr-source={base_sha}", "diff", "--no-color", "--no-ext-diff",
+         "--no-textconv", "--ignore-submodules=none", *options, f"{base_sha}...{head_sha}"],
         capture_output=True,
-        env={**os.environ, "GIT_ATTR_SOURCE": base_sha},
     )
     if done.returncode != 0:
         raise PrepareError(f"git diff failed: {done.stderr.decode(errors='replace').strip()}")
