@@ -55,9 +55,10 @@ def git_diff(workspace, base_sha, head_sha, *options):
     # - .gitattributes can mark files `-diff`, so attributes come from the base commit. An older Git
     #   without --attr-source fails here, which is better than a diff with holes.
     # - .gitmodules can set `ignore = all`, so submodule changes are always shown.
+    # core.quotePath=false keeps a path that is not ASCII as it is, so that Claude can open the file.
     done = subprocess.run(
-        ["git", "-C", workspace, f"--attr-source={base_sha}", "diff", "--no-color", "--no-ext-diff",
-         "--no-textconv", "--ignore-submodules=none", *options, f"{base_sha}...{head_sha}"],
+        ["git", "-C", workspace, "-c", "core.quotePath=false", f"--attr-source={base_sha}", "diff",
+         "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", *options, f"{base_sha}...{head_sha}"],
         capture_output=True,
     )
     if done.returncode != 0:

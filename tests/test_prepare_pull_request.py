@@ -128,6 +128,12 @@ class PreparePullRequestTest(unittest.TestCase):
         self.assertIn("+Subproject commit " + "2" * 40, self.read("pull-request.diff"))
         self.assertIn("1\t1\tvendor", self.read("changed-files.txt"))
 
+    def test_a_path_that_is_not_ascii_is_readable(self):
+        head = self.commit("日本語.txt", "text\n")
+        self.run_script(**{"head-sha": head})
+        self.assertIn("1\t0\t日本語.txt", self.read("changed-files.txt"))
+        self.assertIn("+++ b/日本語.txt", self.read("pull-request.diff"))
+
     def test_comments_of_outsiders_are_left_out(self):
         self.run_script()
         issue = self.read("issue-Example-example-7.md")
