@@ -2,7 +2,7 @@
 
 Each release says whether the review output changes. Prompt changes are behaviour changes.
 
-## [1.3.4] - Unreleased
+## [1.3.4] - 2026-12-24
 
 Upkeep for a public repository (app-product-foundation/agent-ci#41). The review output does not change, and
 callers only bump the pin.
@@ -11,6 +11,20 @@ callers only bump the pin.
 - README and SECURITY.md: do not run pull requests from forks on CodeBuild in a public repository, and set
   `allowed-author` to your own login.
 - New CONTRIBUTING.md, and a weekly check for downloaded tools that are behind.
+
+## [1.3.3] - 2026-12-24
+
+A fix for the path lists of the shared checks (app-product-foundation/agent-ci#32). The review output does not
+change.
+
+- A malformed pattern in `product-paths`, `e2e-paths`, `audit-paths` or `infra-paths` now fails `Plan` with the
+  pattern and the reason, and every check runs. Before, `apps/web/** # UI` matched nothing, so its check was
+  skipped while CI stayed green. The same holds for quotes around a pattern, a leading `- `, a space after `!`,
+  a trailing comma, an empty, `.` or `..` segment, an invisible character, and several patterns on one line
+  after `**`. The README lists the rules under "Path lists".
+- **Callers bump the pin.** Lists without such a pattern behave as before. If `Plan` fails after the update, move
+  the comment to its own line, or correct the pattern as the message says. Only a path that really contains
+  such a character, for example `docs/Issue #1.md`, worked before and must change: `docs/Issue*1.md`.
 
 ## [1.3.2] - 2026-12-24
 

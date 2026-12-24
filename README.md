@@ -53,7 +53,7 @@ permissions:
   issues: read
 jobs:
   claude:
-    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.3.2> # v1.3.2
+    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.3.4> # v1.3.4
     with:
       allowed-author: <your GitHub login>   # the only author whose pull requests are reviewed
       product-skill: .agents/skills/<product>-dev/SKILL.md
@@ -65,7 +65,7 @@ jobs:
 Pin the full commit SHA of the release tag, with the tag as a comment, as for every other action:
 
 ```sh
-gh api repos/app-product-foundation/agent-ci/commits/v1.3.2 --jq .sha
+gh api repos/app-product-foundation/agent-ci/commits/v1.3.4 --jq .sha
 ```
 
 Then:
@@ -204,7 +204,7 @@ permissions:
   actions: read   # finds the earlier run that passed the same tree
 jobs:
   checks:
-    uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.2> # v1.3.2
+    uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.4> # v1.3.4
     with:
       check-commands: |
         pnpm format:check
@@ -258,7 +258,7 @@ Pin the SHA of the release tag as for the review. Then:
      actions: read   # needed here too, or the workflow does not start
    jobs:
      checks:
-       uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.2> # v1.3.2
+       uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.4> # v1.3.4
        with:
          run-all: true   # no path rules, no reuse: every check, the full E2E and the audit
          # ... the same commands as in ci.yml
@@ -308,9 +308,29 @@ repository. `Checks` stops at the first failure. The job summary lists how long 
 #### Path lists
 
 One pattern per line, from the repository root. `*` matches within a directory, `**` across directories,
-`!` excludes, and the last matching pattern decides, as in `on.<event>.paths`. `?`, `{}` and `\` are rejected,
-because a pattern that never matches would silently skip a check. **`[...]` is literal**, for paths such as
-`app/[id]/**`: write `**/*.jsx` and `**/*.tsx`, not `**/*.[jt]sx`.
+`!` excludes, and the last matching pattern decides, as in `on.<event>.paths`. **`[...]` is literal**, for
+paths such as `app/[id]/**`: write `**/*.jsx` and `**/*.tsx`, not `**/*.[jt]sx`.
+
+**A comment needs its own line**, starting with `#`:
+
+```yaml
+e2e-paths: |
+  # UI
+  apps/web/**
+```
+
+A malformed pattern would match nothing and silently skip a check, so `Plan` fails, names the pattern and
+the reason, and every check runs. It rejects:
+
+- a comment after a pattern (a space, then `#`). `#` elsewhere in a path is fine: `src/C#/**`;
+- `?`, `{}`, `\`, a second `!`, and a space after `!`;
+- a quote at the start or the end, a `- ` at the start, a comma at the end, and an invisible character;
+- `/` or `./` at the start, `/` at the end, and any empty, `.` or `..` segment;
+- `**` followed by a space, a comma or `#`, as when YAML's `>` joins the lines of a list into one.
+
+If a real path contains one of these, write `*` in its place: `docs/Issue*1.md` for `docs/Issue #1.md`.
+Spaces around a pattern and Windows line endings do not matter. A well-formed pattern that matches no file,
+such as a misspelled directory, is not reported.
 
 - An empty list means always.
 - A change to the calling workflow file matches every list.
@@ -419,7 +439,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::<account-id>:role/<role>
           aws-region: us-east-1
-      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.3.2> # v1.3.2
+      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.3.4> # v1.3.4
         with:
           parameter-name: /example/app/token
           env-name: APP_TOKEN
@@ -486,7 +506,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.3.2> # v1.3.2
+      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.3.4> # v1.3.4
 ```
 
 It scans the workflows and composite actions under `.github/`, and annotates the file and line of each

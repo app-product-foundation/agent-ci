@@ -181,6 +181,57 @@ class PatternTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(plan_checks.ConfigError):
                 plan_checks.parse_patterns(text, "paths")
 
+    def test_malformed_lines_are_rejected_with_the_reason(self):
+        for text, reason in [
+            ("apps/web/** # UI", "comment"),
+            ("apps/web/**\t# UI", "comment"),
+            ("apps/web/a.ts #UI", "comment"),
+            ("**\n!docs/** # prose", "comment"),
+            ("apps/web/**#UI", "** must"),
+            ("apps/web/** // UI", "** must"),
+            ("apps/web/** packages/**", "** must"),
+            ("apps/web/**, packages/**", "** must"),
+            ("apps/web/*.ts,", "comma"),
+            ('"apps/web/**"', "quote"),
+            ("'apps/web/**'", "quote"),
+            ("apps/web/**'", "quote"),
+            ("**\n!'docs/**'", "quote"),
+            ("- apps/web/**", "list"),
+            ("**\n! docs/**", "space after !"),
+            ("apps//web/**", "segment"),
+            ("apps/./web/**", "segment"),
+            ("../web/**", "segment"),
+            (".", "segment"),
+            ("**\n!./docs/**", "segment"),
+            ("\ufeffapps/web/**", "invisible"),
+            ("apps/web\u200b/**", "invisible"),
+        ]:
+            with self.subTest(text=text):
+                with self.assertRaises(plan_checks.ConfigError) as caught:
+                    plan_checks.parse_patterns(text, "e2e-paths")
+                self.assertIn(reason, str(caught.exception))
+                self.assertIn("e2e-paths", str(caught.exception))
+
+    def test_legal_characters_in_a_path_still_match(self):
+        for path, glob in [
+            ("src/C#/a.cs", "src/C#/**"),
+            ("src/#app/a.ts", "src/#app/**"),
+            ("#notes/a.md", "*notes/**"),
+            ("docs/Issue #1.md", "docs/Issue*1.md"),  # the way to write a space before #
+            ("docs/it's, a - b.md", "docs/it's, a - b.md"),
+            ("docs/My notes.md", "docs/My notes.md"),
+            (".github/a.yml", ".github/**"),
+            ("app/..rest/a.ts", "app/..rest/**"),
+            ("a.test.ts", "**.ts"),
+        ]:
+            with self.subTest(path=path, glob=glob):
+                self.assertTrue(self.match(path, glob))
+
+    def test_line_endings_and_outer_spaces_do_not_matter(self):
+        rules = "  apps/web/**  \r\n!apps/web/*.md\t\r\n\r\n# note\r\n"
+        self.assertTrue(self.match("apps/web/a.ts", rules))
+        self.assertFalse(self.match("apps/web/a.md", rules))
+
 
 class PathRuleTest(PlanTestCase):
     def test_pull_request_without_matching_paths(self):
@@ -203,6 +254,12 @@ class PathRuleTest(PlanTestCase):
         with mock.patch.object(plan_checks, "read_files", lambda github, tree: {
                 "apps/web/run.sh": ("100755" if tree == NEW_TREE else "100644", "1"), **files(github, tree)}):
             self.assertIn("e2e", self.plan("pull_request"))
+
+    def test_a_trailing_comment_never_skips_a_check(self):
+        self.change("apps/web/a.tsx")
+        self.inputs = {**INPUTS, "e2e-paths": "apps/web/** # UI"}
+        with self.assertRaisesRegex(plan_checks.ConfigError, "e2e-paths: .*comment"):
+            self.plan("pull_request")
 
     def test_infra_output(self):
         self.change("infra/index.ts")
