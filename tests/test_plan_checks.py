@@ -55,6 +55,7 @@ INPUTS = {
     "codebuild-image": "arm-lambda-nodejs24",
 }
 PARTS = ["checks", "build", "secret-scan", "e2e", "audit"]
+EVERYTHING = ["checks", "secret-scan", "e2e", "audit"]  # without Build, which INPUTS does not configure
 
 
 class FakeGitHub:
@@ -220,7 +221,7 @@ class PathRuleTest(PlanTestCase):
     def test_a_change_to_the_caller_runs_everything(self):
         self.inputs["product-paths"] = "src/**"
         self.change(WORKFLOW)
-        self.assertEqual(self.plan("pull_request"), ["checks", "secret-scan", "e2e", "audit"])
+        self.assertEqual(self.plan("pull_request"), EVERYTHING)
         self.assertTrue(self.outputs["infra"])
 
     def test_no_path_list_means_always(self):
@@ -245,25 +246,40 @@ class PathRuleTest(PlanTestCase):
             with self.subTest(break_it.__name__):
                 self.setUp()
                 break_it()
-                self.assertEqual(self.plan("pull_request"), ["checks", "secret-scan", "e2e", "audit"])
+                self.assertEqual(self.plan("pull_request"), EVERYTHING)
                 self.assertTrue(self.outputs["infra"] and self.outputs["product"])
                 self.assertTrue(self.warnings)
 
     def test_push_uses_the_path_rules_only_after_a_passing_push(self):
         # Without this, a push that touches no UI would deploy the UI that failed E2E one push earlier.
-        everything = ["checks", "secret-scan", "e2e", "audit"]
-        self.assertEqual(self.plan("push"), everything)
+        self.pass_pull_request()
+        self.assertEqual(self.plan("push"), ["secret-scan", "e2e", "audit"])
         self.verify_base()
-        self.assertEqual(self.plan("push"), ["checks", "secret-scan"])
+        self.assertEqual(self.plan("push"), ["secret-scan"])
         for changes in ({"event": "pull_request"}, {"head_branch": "topic"}, {"conclusion": "failure"},
                         {"path": ".github/workflows/other.yml"}, {"marker": "Tree not recorded"}):
             with self.subTest(changes):
                 self.setUp()
+                self.pass_pull_request()
                 marker = changes.pop("marker", None)
                 self.verify_base(**changes)
                 if marker:
-                    self.github.jobs[100][0]["steps"][1]["name"] = marker
-                self.assertEqual(self.plan("push"), everything)
+                    self.github.jobs[101][0]["steps"][1]["name"] = marker
+                self.assertEqual(self.plan("push"), ["secret-scan", "e2e", "audit"])
+
+    def test_push_of_an_untested_tree_runs_everything(self):
+        self.verify_base()
+        self.assertEqual(self.plan("push"), EVERYTHING)
+        self.assertTrue(self.outputs["infra"])
+
+    def test_push_of_a_documentation_pull_request(self):
+        self.inputs.update({"product-paths": "**\n!docs/**", "secret-scan": False})
+        self.verify_base()
+        self.change("docs/a.md")
+        self.assertEqual(self.plan("pull_request"), [])
+        self.github.add_run(HEAD, self.outputs["marker"])
+        self.assertEqual(self.plan("push"), [])
+        self.assertFalse(self.outputs["product"])
 
     def test_new_branch_or_missing_before(self):
         for event in ({"before": "0" * 40}, {}, {"before": None}):
@@ -278,7 +294,7 @@ class ReuseTest(PlanTestCase):
 
     def test_push_of_the_tree_that_the_pull_request_passed(self):
         run = self.pass_pull_request()
-        self.assertEqual(self.plan("push"), [])
+        self.assertEqual(self.plan("push"), ["secret-scan"])
         self.assertIn(str(run["id"]), self.reasons["checks"])
         self.assertTrue(self.outputs["product"])  # the deploy still knows that the product changed
 
@@ -287,18 +303,18 @@ class ReuseTest(PlanTestCase):
             with self.subTest(caller):
                 self.setUp()
                 self.pass_pull_request(caller=caller)
-                self.assertEqual(self.plan("push"), [])
+                self.assertEqual(self.plan("push"), ["secret-scan"])
 
     def test_pull_requests_and_unknown_events_never_reuse(self):
         self.pass_pull_request()
         self.assertIn("checks", self.plan("pull_request"))
         for event_name in ("workflow_dispatch", "merge_group", "release"):
-            self.assertEqual(self.plan(event_name), ["checks", "secret-scan", "e2e", "audit"])
+            self.assertEqual(self.plan(event_name), EVERYTHING)
 
     def test_run_all_disables_every_rule(self):
         self.pass_pull_request()
         self.inputs["run-all"] = True
-        self.assertEqual(self.plan("push"), ["checks", "secret-scan", "e2e", "audit"])
+        self.assertEqual(self.plan("push"), EVERYTHING)
         self.assertTrue(self.outputs["e2e-full"])
         self.assertTrue(self.outputs["infra"])
 
@@ -314,19 +330,19 @@ class ReuseTest(PlanTestCase):
             with self.subTest(changes):
                 self.setUp()
                 self.pass_pull_request(**changes)
-                self.assertEqual(self.plan("push"), ["checks", "secret-scan"])
+                self.assertEqual(self.plan("push"), EVERYTHING)
 
     def test_another_tree(self):
         self.pass_pull_request()
         moved = sha("moved")
         self.github.commits[PUSHED] = (moved, [BASE, HEAD])
         self.github.trees[moved] = {"README.md": "1", "src/a.ts": "2", "src/b.ts": "3"}
-        self.assertEqual(self.plan("push"), ["checks", "secret-scan"])
+        self.assertEqual(self.plan("push"), EVERYTHING)
 
     def test_the_head_must_be_the_pushed_commit_or_a_merged_parent(self):
         self.pass_pull_request()
         self.github.commits[PUSHED] = (NEW_TREE, [BASE])  # a squash merge: the head is unknown
-        self.assertEqual(self.plan("push"), ["checks", "secret-scan"])
+        self.assertEqual(self.plan("push"), EVERYTHING)
 
     def test_every_setting_belongs_to_the_set_of_checks(self):
         changes = {
@@ -338,7 +354,7 @@ class ReuseTest(PlanTestCase):
                 self.setUp()
                 self.pass_pull_request()
                 self.inputs[name] = value
-                self.assertEqual(self.plan("push"), ["checks"])
+                self.assertEqual(self.plan("push"), ["checks", "secret-scan"])
 
     def test_another_version_of_the_shared_workflow(self):
         self.pass_pull_request()
@@ -355,41 +371,41 @@ class ReuseTest(PlanTestCase):
         self.job = {"workflow_sha": MERGE}
         self.pass_pull_request()
         self.job = {"workflow_sha": PUSHED}
-        self.assertEqual(self.plan("push"), [])
+        self.assertEqual(self.plan("push"), ["secret-scan"])
 
     def test_only_a_job_that_succeeded_counts(self):
         for conclusion in ("skipped", "failure", "cancelled", None):
             with self.subTest(conclusion):
                 self.setUp()
                 self.pass_pull_request(results={"checks": conclusion})
-                self.assertEqual(self.plan("push"), ["checks"])
+                self.assertEqual(self.plan("push"), ["checks", "secret-scan"])
 
     def test_a_part_that_the_pull_request_did_not_run(self):
         self.pass_pull_request()
         self.github.runs.pop(0)  # the previous push did not pass, so the push needs every part
-        self.assertEqual(self.plan("push"), ["e2e", "audit"])
+        self.assertEqual(self.plan("push"), ["secret-scan", "e2e", "audit"])
 
     def test_malformed_records(self):
         self.plan("pull_request")
         good = self.outputs["marker"]
-        for marker in ("Tree", good + " ", "x " + good, good.replace(NEW_TREE, NEW_TREE[:12]), good.upper(), ""):
+        for marker in ("Tree", good + " ", "x " + good, good.replace(NEW_TREE, NEW_TREE[:12]), good.upper(), good + "=", ""):
             with self.subTest(marker):
                 self.setUp()
                 self.github.add_run(HEAD, marker, results={"checks": "success", "secret-scan": "success"})
-                self.assertEqual(self.plan("push"), ["checks", "secret-scan"])
+                self.assertEqual(self.plan("push"), EVERYTHING)
 
     def test_two_records_or_an_incomplete_job_list_are_not_trusted(self):
         run = self.pass_pull_request()
         steps = self.github.jobs[run["id"]][0]["steps"]
         steps.append(dict(steps[1]))
-        self.assertEqual(self.plan("push"), ["checks", "secret-scan"])
+        self.assertEqual(self.plan("push"), EVERYTHING)
         steps.pop()
         jobs = self.github.jobs[run["id"]]
         with mock.patch.object(self.github, "get", wraps=self.github.get) as get:
             real = get._mock_wraps
             get.side_effect = lambda path, **q: (
                 {"total_count": 101, "jobs": jobs} if path == f"actions/runs/{run['id']}/jobs" else real(path, **q))
-            self.assertEqual(self.plan("push"), ["checks", "secret-scan"])
+            self.assertEqual(self.plan("push"), EVERYTHING)
 
     def test_a_job_of_another_call_does_not_count(self):
         run = self.pass_pull_request(caller="web / ")
@@ -434,7 +450,7 @@ class ScheduleTest(PlanTestCase):
         self.assertEqual(self.plan("schedule", {"schedule": "0 18 * * *"}), ["e2e", "audit"])
 
     def test_another_cron_runs_everything(self):
-        self.assertEqual(self.plan("schedule", {"schedule": "9 9 * * *"}), ["checks", "secret-scan", "e2e", "audit"])
+        self.assertEqual(self.plan("schedule", {"schedule": "9 9 * * *"}), EVERYTHING)
 
 
 class ConfigurationTest(PlanTestCase):

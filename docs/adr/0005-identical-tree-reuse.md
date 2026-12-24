@@ -26,8 +26,10 @@ The deploy depends on this decision, so a wrong skip is worse than a check that 
 - **Everything else runs the check:** an unreadable answer, a longer job list than one page, two records,
   an unknown version of this workflow. Jobs also run when `Plan` itself fails, because a skipped job
   would count as passed.
-- **Path lists apply to a push only after a passing push.** Otherwise a push without UI changes would
-  deploy the UI that failed E2E one push earlier.
+- **Path lists apply to a push only when a trusted run tested its tree and the previous push passed.** A tree
+  that nothing tested runs every check. Without the second condition, a push without UI changes would deploy
+  the UI that failed E2E one push earlier.
+- **The secret scan is never reused.** It covers the Git history, and two histories can end in one tree.
 - `run-all` turns off both rules, for production.
 
 ## Alternatives

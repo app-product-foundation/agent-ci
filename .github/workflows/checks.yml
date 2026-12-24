@@ -2,7 +2,7 @@
 # and passes its commands and paths; see README.md "Shared checks".
 #
 #   Pull request          Checks and Secret scan; E2E and Dependency audit when their paths changed
-#   Push                  the same, except what already passed on an identical Git tree
+#   Push                  Secret scan, and what did not already pass on an identical Git tree
 #   Schedule              the full E2E or the audit, by cron
 #   Other events, run-all every configured part
 #

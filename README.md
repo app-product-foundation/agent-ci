@@ -168,7 +168,7 @@ stay in the product, and so do its deploy steps.
 |---|---|
 | Every pull request | `Checks` (format, lint, typecheck, tests and build in one job) and `Secret scan` (gitleaks, full history) |
 | Pull request that touches the matching paths | `E2E`, `Dependency audit`. The outputs `infra` and `product` let the caller gate its own jobs, such as `pulumi preview` |
-| Push | The same, except each check that already passed on an identical Git tree |
+| Push | `Secret scan`, and every configured check that did not already pass on an identical Git tree |
 | The cron in `e2e-schedule` | The full E2E, unless it already passed on this tree |
 | The cron in `audit-schedule` | The dependency audit |
 | `run-all: true`, a manual run, or any other event | Every configured check, always |
@@ -245,6 +245,9 @@ Pin the SHA of the release tag as for the review. Then:
 6. **Before production, set `run-all: true`** in the release workflow:
 
    ```yaml
+   permissions:
+     contents: read
+     actions: read   # needed here too, or the workflow does not start
    jobs:
      checks:
        uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.0> # v1.3.0
@@ -297,14 +300,16 @@ repository. `Checks` stops at the first failure. The job summary lists how long 
 #### Path lists
 
 One pattern per line, from the repository root. `*` matches within a directory, `**` across directories,
-`!` excludes, and the last matching pattern decides, as in `on.<event>.paths`. Other special characters are
-rejected or literal, because a pattern that never matches would silently skip a check.
+`!` excludes, and the last matching pattern decides, as in `on.<event>.paths`. `?`, `{}` and `\` are rejected,
+because a pattern that never matches would silently skip a check. **`[...]` is literal**, for paths such as
+`app/[id]/**`: write `**/*.jsx` and `**/*.tsx`, not `**/*.[jt]sx`.
 
 - An empty list means always.
 - A change to the calling workflow file matches every list.
 - If the changed files cannot be found out, everything runs.
-- On a push, the lists apply only when the previous commit of the branch passed this workflow. Otherwise
-  every check runs, so a failed check cannot reach a deploy behind a later, unrelated push.
+- On a push, the lists apply only when a pull request already passed the same tree, and the previous commit
+  of the branch passed this workflow. Otherwise they are ignored, so neither an untested tree nor an earlier
+  failure can reach a deploy behind an unrelated change.
 
 #### Reusing the result of an identical tree
 
@@ -316,7 +321,8 @@ merge result. On a push, a check is skipped only when all of this is true:
 - it tested the **same tree**, and the same check, with the same commands, versions, runner and release of this
   workflow, succeeded there (a skipped job does not count).
 
-If anything is missing or a lookup fails, the check runs. A squash or rebase merge has no link to the
+If anything is missing or a lookup fails, the check runs. The secret scan always runs, because it covers the
+history and not only the tree. A squash or rebase merge has no link to the
 tested head, so its checks always run. The scheduled E2E follows the same rule, so it runs only when the
 branch changed; the scheduled audit always runs, because advisories appear without a commit.
 Why it works this way: [ADR 0005](docs/adr/0005-identical-tree-reuse.md).

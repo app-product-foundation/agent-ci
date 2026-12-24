@@ -3,10 +3,11 @@
 
 Two rules can leave a part out; everything else runs it:
 
-- Path rules: on a pull request, and on a push whose previous commit passed this workflow, a part
-  with a path list runs only when a changed file matches.
+- Path rules: on a pull request, a part with a path list runs only when a changed file matches. On a push
+  they hold only for a tree that a run of this workflow already passed, on top of a push that passed.
 - Reuse: on a push (and for the scheduled E2E), a part is skipped when a successful run of the same
   workflow in this repository already passed the same part, with the same settings, on the same tree.
+  The secret scan is never reused: it covers the history, which a tree does not show.
 
 Both fail safe: when a lookup fails or something is missing, the part runs. An invalid input fails
 the step, and checks.yml runs its jobs when this one has no answer.
@@ -50,7 +51,7 @@ SETTINGS = {
     "audit": ENVIRONMENT + ["audit-commands"],
 }
 TRUSTED_EVENTS = {"pull_request", "push", "schedule", "workflow_dispatch"}
-MARKER = re.compile(r"Tree ([0-9a-f]{40}|[0-9a-f]{64})((?: [a-z0-9-]+=[0-9a-f]{32})+)")
+MARKER = re.compile(r"Tree ([0-9a-f]{40}|[0-9a-f]{64})((?: [a-z0-9-]+=[0-9a-f]{32})*)")
 SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 MAX_RUNS = 20
 
@@ -110,9 +111,16 @@ class GitHub:
     def __init__(self, repository, token, api_url="https://api.github.com"):
         self.base = f"{api_url}/repos/{repository}"
         self.token = token
+        self.answers = {}
 
     def get(self, path, **query):
+        """GET an API path of the repository. Each answer is kept, so all rules see the same state."""
         url = f"{self.base}/{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
+        if url not in self.answers:
+            self.answers[url] = self.request(url)
+        return self.answers[url]
+
+    def request(self, url):
         request = urllib.request.Request(url, headers={
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {self.token}",
@@ -224,6 +232,16 @@ def previous_push_passed(github, context, before):
     return False
 
 
+def records_of_tree(github, context, tree, parents):
+    """Yield (run, digests, results) of the trusted runs that tested this tree."""
+    # The commit itself, then the merged heads: a merge commit's pull request ran on its second parent.
+    for sha in [context["sha"], *parents[1:]]:
+        for run in successful_runs(github, context, sha):
+            for tested_tree, digests, results in read_markers(github, run):
+                if tested_tree == tree:
+                    yield run, digests, results
+
+
 def make_plan(github, context, inputs, event, warn=lambda message: None):
     """Return (outputs, reasons). `reasons` maps each part to a sentence for the job summary."""
     patterns = {name: parse_patterns(inputs[name], name) for name in sorted(set(PATH_INPUTS.values()))}
@@ -273,6 +291,8 @@ def make_plan(github, context, inputs, event, warn=lambda message: None):
                     raise LookupFailed("the push has no previous commit")
                 if not guarded(previous_push_passed, github, context, base):
                     raise LookupFailed(f"{base[:12]}, the previous commit, has no successful run of this workflow")
+                if not guarded(lambda: any(True for _ in records_of_tree(github, context, tree, parents))):
+                    raise LookupFailed("no successful run tested this tree")
             changed = guarded(lambda: changed_paths(github, read_commit(github, base)[0], tree))
         except LookupFailed as error:
             warn(f"The path rules do not apply: {error}")
@@ -288,16 +308,15 @@ def make_plan(github, context, inputs, event, warn=lambda message: None):
                     wanted[part] = False
                     reasons[part] = f"skipped: no changed file matches {PATH_INPUTS[part]}"
 
-    # Reuse. An audit result ages, so a scheduled audit never reuses one.
+    # Reuse. The secret scan depends on the history, and a scheduled audit on the day.
     marker = "Tree not recorded"
     version = shared_workflow_version(context["job"], context["sha"])
     if not version:
         warn("The commit of the shared workflow is unknown, so no result is reused.")
     if tree and version:
         digests = {part: digest(part, inputs, e2e_commands, version) for part in wanted if wanted[part]}
-        if digests:
-            marker = f"Tree {tree} " + " ".join(f"{part}={value}" for part, value in digests.items())
-        open_parts = {part for part in digests if not (scheduled and part == "audit")}
+        marker = " ".join([f"Tree {tree}", *(f"{part}={value}" for part, value in digests.items())])
+        open_parts = {part for part in digests if part != "secret-scan" and not (scheduled and part == "audit")}
         if not everything and name in ("push", "schedule"):
             try:
                 guarded(reuse, github, context, tree, parents, digests, open_parts, wanted, reasons)
@@ -312,21 +331,16 @@ def make_plan(github, context, inputs, event, warn=lambda message: None):
 
 def reuse(github, context, tree, parents, digests, open_parts, wanted, reasons):
     """Clear `wanted` for each open part that an earlier run passed on this tree."""
-    # The commit itself, then the merged heads: a merge commit's pull request ran on its second parent.
-    for sha in [context["sha"], *parents[1:]]:
+    if not open_parts:
+        return
+    for run, tested_digests, results in records_of_tree(github, context, tree, parents):
+        for part in sorted(open_parts):
+            if tested_digests.get(part) == digests[part] and results[part] == "success":
+                wanted[part] = False
+                reasons[part] = f"skipped: passed on the same tree in run {run['id']}"
+                open_parts.discard(part)
         if not open_parts:
             return
-        for run in successful_runs(github, context, sha):
-            for tested_tree, tested_digests, results in read_markers(github, run):
-                if tested_tree != tree:
-                    continue
-                for part in sorted(open_parts):
-                    if tested_digests.get(part) == digests[part] and results[part] == "success":
-                        wanted[part] = False
-                        reasons[part] = f"skipped: passed on the same tree in run {run['id']}"
-                        open_parts.discard(part)
-            if not open_parts:
-                return
 
 
 def escape(message):
