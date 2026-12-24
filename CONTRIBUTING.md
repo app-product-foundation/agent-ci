@@ -1,0 +1,40 @@
+# Contributing
+
+agent-ci is the CI of its owner's products, published so that others can use and copy it.
+
+## Who can contribute
+
+Issues and pull requests are limited to collaborators, by a GitHub interaction limit. You are free to fork
+the repository under the [MIT License](LICENSE). Report a vulnerability as [SECURITY.md](SECURITY.md)
+describes, never in public.
+
+## Make a change
+
+1. Start from an Issue. One Issue has one branch and one pull request into `main`.
+2. Run the checks in README, "Development".
+3. After a change to `action/` or `prompts/`, commit it, run `scripts/action-ref.sh pin vX.Y.Z` with the next
+   release and commit the new pins. README, "Versioning", explains why.
+4. Add an entry to [CHANGELOG.md](CHANGELOG.md) when callers can notice the change.
+
+Pull requests are merged with a merge commit. The pins name a commit of the branch, so a squash or a rebase
+would break them.
+
+## Take in updates
+
+**Dependabot** opens one grouped pull request a week. When it changes a file under `action/`, its
+`Release ref` check fails, because the pins still name the old content. Read the release notes, then add the
+pins to its branch:
+
+```sh
+gh pr checkout <number>
+scripts/action-ref.sh pin vX.Y.Z   # the next release
+git commit -am "Pin the actions to the X.Y.Z trees" && git push
+```
+
+The Claude review does not run on Dependabot's pull requests. For an update of `claude-code-action`, move the
+commits to a branch and a pull request of your own, so that the new version reviews itself.
+
+**Downloaded tools** (GitHub CLI, Bun, gitleaks, actionlint, shellcheck, zizmor, Chromium) are pinned by version
+and SHA-256 in scripts, which Dependabot does not read. The workflow `Tool versions` fails when one is
+behind. Take the new digest from the release page, and change both. Bun follows the version that the pinned
+`claude-code-action` uses.

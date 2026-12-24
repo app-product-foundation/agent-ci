@@ -2,6 +2,16 @@
 
 Each release says whether the review output changes. Prompt changes are behaviour changes.
 
+## [1.3.4] - Unreleased
+
+Upkeep for a public repository (app-product-foundation/agent-ci#41). The review output does not change, and
+callers only bump the pin.
+
+- The review lanes install GitHub CLI 2.108.0 instead of 2.102.0.
+- README and SECURITY.md: do not run pull requests from forks on CodeBuild in a public repository, and set
+  `allowed-author` to your own login.
+- New CONTRIBUTING.md, and a weekly check for downloaded tools that are behind.
+
 ## [1.3.2] - 2026-12-24
 
 **Security: every caller of the Claude review should move to this release**
