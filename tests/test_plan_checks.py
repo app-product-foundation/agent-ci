@@ -70,7 +70,7 @@ class FakeGitHub:
         }
         self.trees = {BASE_TREE: {"README.md": "1"}, NEW_TREE: {"README.md": "1", "src/a.ts": "2"}}
         self.truncated = False
-        self.runs, self.jobs, self.fail = [], {}, ""
+        self.runs, self.jobs, self.fail, self.unlisted = [], {}, "", 0
 
     def get(self, path, **query):
         if self.fail and self.fail in path:
@@ -84,8 +84,10 @@ class FakeGitHub:
             entries = [{"path": p, "type": "blob", "mode": "100644", "sha": s} for p, s in files.items()]
             return {"truncated": self.truncated, "tree": entries}
         if path == "actions/runs":
-            assert query["status"] == "success"
-            return {"workflow_runs": [run for run in self.runs if run["head_sha"] == query["head_sha"]]}
+            # Newest first. `status` is not applied, so the script must check the conclusion itself.
+            runs = [run for run in reversed(self.runs) if run["head_sha"] == query["head_sha"]
+                    and query.get("event", run["event"]) == run["event"]]
+            return {"total_count": len(runs) + self.unlisted, "workflow_runs": runs[:query["per_page"]]}
         if path.endswith("/jobs"):
             jobs = self.jobs[int(path.split("/")[2])]
             return {"total_count": len(jobs), "jobs": jobs}
@@ -332,6 +334,21 @@ class ReuseTest(PlanTestCase):
                 self.pass_pull_request(**changes)
                 self.assertEqual(self.plan("push"), EVERYTHING)
 
+    def test_a_pull_request_run_that_did_not_succeed_spoils_the_others_of_its_head(self):
+        # The same head in a pull request into another base can run another workflow file.
+        for conclusion in ("failure", "cancelled", None):
+            with self.subTest(conclusion):
+                self.setUp()
+                self.pass_pull_request()
+                self.github.add_run(HEAD, "Tree not recorded", conclusion=conclusion)
+                self.assertEqual(self.plan("push"), EVERYTHING)
+        self.setUp()
+        self.pass_pull_request()
+        self.github.add_run(HEAD, "x", conclusion="failure", path=".github/workflows/other.yml")
+        self.assertEqual(self.plan("push"), ["secret-scan"])
+        self.github.unlisted = 1
+        self.assertEqual(self.plan("push"), EVERYTHING)
+
     def test_another_tree(self):
         self.pass_pull_request()
         moved = sha("moved")
@@ -427,6 +444,13 @@ class ScheduleTest(PlanTestCase):
         self.assertEqual(self.plan("schedule", {"schedule": "0 18 * * *"}), ["e2e"])
         self.assertTrue(self.outputs["e2e-full"])
         self.github.add_run(PUSHED, self.outputs["marker"], event="schedule", head_branch="main")
+        self.assertEqual(self.plan("schedule", {"schedule": "0 18 * * *"}), [])
+
+    def test_a_long_quiet_period_does_not_hide_the_run_that_passed(self):
+        self.plan("schedule", {"schedule": "0 18 * * *"})
+        for night in range(60):
+            self.github.add_run(PUSHED, self.outputs["marker"], event="schedule", head_branch="main",
+                                results={"e2e": "success" if night == 0 else "skipped"})
         self.assertEqual(self.plan("schedule", {"schedule": "0 18 * * *"}), [])
 
     def test_the_smaller_e2e_does_not_stand_for_the_full_one(self):

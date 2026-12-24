@@ -22,7 +22,8 @@ The deploy depends on this decision, so a wrong skip is worse than a check that 
   show, such as inputs from repository variables.
 - **What is trusted:** a successful run of the same workflow file in the same repository, not from a fork,
   for the pushed commit or a merged head. The record must name the same tree and digest, and the job
-  itself must have succeeded in that run.
+  itself must have succeeded in that run. Every pull request run of the workflow for that head must have
+  succeeded.
 - **Everything else runs the check:** an unreadable answer, a longer job list than one page, two records,
   an unknown version of this workflow. Jobs also run when `Plan` itself fails, because a skipped job
   would count as passed.
@@ -46,8 +47,12 @@ The deploy depends on this decision, so a wrong skip is worse than a check that 
 - The caller grants `actions: read`.
 - Pull request checks and the deploy must be in one workflow file to profit.
 - Squash and rebase merges are never skipped, because the pushed commit does not name the tested head.
-- Someone who can push a branch could edit the calling workflow to write a false record. The record counts
-  only for a merge of that same head, whose diff shows the edit, so this gives them nothing that merging
-  the edit would not.
+- **Remaining risk:** a record is only as honest as the workflow file of its run, and a person with write
+  access controls that file. An edit in the merged head shows in its diff. An edit in another base branch
+  does not: a pull request of the same head into that branch runs the edited file. GitHub does not say
+  which base a run had, so a head counts only when every pull request run of this workflow for it
+  succeeded; the honest run of a broken head fails. Someone who also keeps that run from existing can
+  still forge a record. Required checks have the same limit, because they too belong to the head commit.
+  A repository that must not accept this sets `run-all: true` on pushes.
 - The job names in `checks.yml` and the format of the record are read by `action/plan-checks`; a test keeps
   them in step, and a change of the format changes the digest.

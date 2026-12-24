@@ -266,7 +266,7 @@ Pin the SHA of the release tag as for the review. Then:
 | `node-version` | `""` | Node.js version. Empty reads `devEngines`, `.node-version` or `.nvmrc` in `working-directory`. |
 | `fetch-depth` | `1` | Git history for `Checks` and `Build`; `0` is all of it. |
 | `product-paths` | `""` | `Checks` and `Build` run only when a changed file matches. Also sets the output `product`. |
-| `check-artifact-path` | `""` | Files to keep for 7 days as the artifact `check-files`. |
+| `check-artifact-path` | `""` | Files to keep for 7 days as the artifact `check-files`. A push that reuses `Checks` has no artifact, so a deploy must build its own files. |
 | `build-cache-path` | `""` | Build tool cache to keep between hosted runs, such as `.turbo/cache`. |
 | `secret-scan` | `true` | Turn it off only in a second call in the same workflow. |
 | `e2e-commands` | `""` | E2E commands for pull requests and pushes. Empty: none there. |
@@ -317,7 +317,8 @@ A merge commit usually has the same Git tree as the pull request's last run, bec
 merge result. On a push, a check is skipped only when all of this is true:
 
 - a run of the **same workflow file** in the **same repository** succeeded as a whole, not from a fork;
-- it ran for the pushed commit, or for a head that the pushed merge commit merges;
+- it ran for the pushed commit, or for a head that the pushed merge commit merges, and no pull request run
+  of this workflow for that head failed, was cancelled or is still running;
 - it tested the **same tree**, and the same check, with the same commands, versions, runner and release of this
   workflow, succeeded there (a skipped job does not count).
 
@@ -325,7 +326,9 @@ If anything is missing or a lookup fails, the check runs. The secret scan always
 history and not only the tree. A squash or rebase merge has no link to the
 tested head, so its checks always run. The scheduled E2E follows the same rule, so it runs only when the
 branch changed; the scheduled audit always runs, because advisories appear without a commit.
-Why it works this way: [ADR 0005](docs/adr/0005-identical-tree-reuse.md).
+A person with write access who edits the workflow on another branch could still forge a result; where that
+is not acceptable, set `run-all: ${{ github.event_name == 'push' }}`. Why it works this way, and that risk:
+[ADR 0005](docs/adr/0005-identical-tree-reuse.md).
 
 #### On CodeBuild Lambda
 

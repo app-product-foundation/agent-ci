@@ -169,7 +169,7 @@ def changed_paths(github, base_tree, head_tree):
 def successful_runs(github, context, head_sha):
     """Successful runs of this workflow file in this repository for a head commit, newest first."""
     runs = github.get("actions/runs", head_sha=head_sha, status="success", per_page=100)["workflow_runs"]
-    return [
+    trusted = [
         run for run in runs
         if run["conclusion"] == "success"
         and run["status"] == "completed"
@@ -180,7 +180,19 @@ def successful_runs(github, context, head_sha):
         # A fork's pull request runs here with the fork's own workflow file.
         and (run["head_repository"] or {}).get("full_name") == context["repository"]
         and str(run["id"]) != context["run_id"]
-    ][:MAX_RUNS]
+    ]
+    if any(run["event"] == "pull_request" for run in trusted):
+        # The workflow file of a pull request comes from its merge into its base, and the API does not
+        # say which base that was. A pull request of this head into another base could bring a file that
+        # passes without checking, so one that did not succeed makes all of them count for nothing.
+        answer = github.get("actions/runs", head_sha=head_sha, event="pull_request", per_page=100)
+        same_file = [run for run in answer["workflow_runs"] if run["path"].split("@")[0] == context["workflow_path"]]
+        if answer["total_count"] > len(answer["workflow_runs"]) or any(
+                run["conclusion"] != "success" for run in same_file):
+            trusted = [run for run in trusted if run["event"] != "pull_request"]
+    # The oldest runs matter too: on a quiet branch, the run that passed comes before many that skipped.
+    half = MAX_RUNS // 2
+    return trusted if len(trusted) <= MAX_RUNS else trusted[:half] + trusted[-half:]
 
 
 def read_markers(github, run):
