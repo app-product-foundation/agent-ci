@@ -2,7 +2,7 @@
 
 Each release says whether the review output changes. Prompt changes are behaviour changes.
 
-## [1.3.1] - 2026-12-24
+## [1.3.2] - 2026-12-24
 
 **Security: every caller of the Claude review should move to this release**
 (app-product-foundation/agent-ci#34). In earlier releases Claude could run `gh pr view`, `gh pr diff` and
@@ -16,6 +16,8 @@ an Issue that misled Claude could have exposed them. No such case is known.
 - **Review output may change:** the prompts name these files instead of commands. The comment format, the
   verdict marker, the inputs and the check names are the same. `checks.yml` does not change; its callers
   only bump the pin.
+
+## [1.3.1] - 2026-12-24
 
 A fix for the shared checks (app-product-foundation/agent-ci#31). The review output does not change, and
 callers only bump the pin.
