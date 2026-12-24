@@ -266,7 +266,7 @@ Pin the SHA of the release tag as for the review. Then:
 | `node-version` | `""` | Node.js version. Empty reads `devEngines`, `.node-version` or `.nvmrc` in `working-directory`. |
 | `fetch-depth` | `1` | Git history for `Checks` and `Build`; `0` is all of it. |
 | `product-paths` | `""` | `Checks` and `Build` run only when a changed file matches. Also sets the output `product`. |
-| `check-artifact-path` | `""` | Files to keep for 7 days as the artifact `check-files`. A push that reuses `Checks` has no artifact, so a deploy must build its own files. |
+| `check-artifact-path` | `""` | Files, from the repository root, to keep for 7 days as the artifact `check-files`. A push that reuses `Checks` has no artifact, so a deploy must build its own files. |
 | `build-cache-path` | `""` | Build tool cache to keep between hosted runs, such as `.turbo/cache`. |
 | `secret-scan` | `true` | Turn it off only in a second call in the same workflow. |
 | `e2e-commands` | `""` | E2E commands for pull requests and pushes. Empty: none there. |
@@ -275,7 +275,7 @@ Pin the SHA of the release tag as for the review. Then:
 | `e2e-schedule` | `""` | Cron of the caller that runs the full E2E. |
 | `e2e-directory` | `.` | Directory of the package that depends on Playwright, from the repository root. |
 | `e2e-browsers` | `chromium` | Playwright browsers, separated by spaces. Empty installs none, for E2E without Playwright. |
-| `e2e-report-path` | `""` | Files to keep for 7 days as the artifact `e2e-report`. |
+| `e2e-report-path` | `""` | Files, from the repository root, to keep for 7 days as the artifact `e2e-report`. |
 | `audit-commands` | `pnpm audit --audit-level high` | Audit commands; all of them run, also after a failure. Empty: no audit. |
 | `audit-paths` | `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `package-lock.json` in any directory | `Dependency audit` runs only when a changed file matches. |
 | `audit-schedule` | `""` | Cron of the caller that runs the audit. |

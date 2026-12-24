@@ -42,7 +42,7 @@ on:
         type: string
         default: ""
       check-artifact-path:
-        description: "Files of the Checks job to keep for 7 days as the artifact check-files."
+        description: "Files of the Checks job, from the repository root, to keep for 7 days as the artifact check-files."
         type: string
         default: ""
       build-cache-path:
@@ -78,7 +78,7 @@ on:
         type: string
         default: chromium
       e2e-report-path:
-        description: "Files of the E2E job to keep for 7 days as the artifact e2e-report."
+        description: "Files of the E2E job, from the repository root, to keep for 7 days as the artifact e2e-report."
         type: string
         default: ""
       audit-commands:
