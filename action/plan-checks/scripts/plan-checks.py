@@ -21,6 +21,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 import urllib.parse
 import urllib.request
 
@@ -67,6 +68,35 @@ class LookupFailed(Exception):
 # --- Path rules ---------------------------------------------------------------------------------
 
 
+def pattern_fault(glob):
+    """Say why a pattern cannot match what its author meant, or return None.
+
+    Such a pattern would silently match nothing, and a rule that matches nothing skips a check. Nothing is
+    repaired: most of these characters can be part of a file name, so a wrong guess would be as silent.
+    """
+    if not glob:
+        return "there is no path after !"
+    if re.search(r"[{}?\\]", glob) or glob.startswith("!"):
+        return "?, {}, \\ and a second ! are not supported"
+    if any(unicodedata.category(char) in ("Cc", "Cf") for char in glob if char != "\t"):
+        return "it contains an invisible character"
+    if re.search(r"\s#", glob):
+        return "a comment must be on its own line"
+    if glob[0].isspace():
+        return "there is a space after !"
+    if glob.startswith("- "):
+        return "it starts like a YAML list item, but the input is plain text, one pattern per line"
+    if glob[0] in "\"'" or glob[-1] in "\"'":
+        return "a quote at the start or the end is part of the pattern"
+    if re.search(r"\*\*[\s,#]", glob):
+        return "** must not be followed by a space, a comma or #; write one pattern per line"
+    if any(segment in ("", ".", "..") for segment in glob.split("/")):
+        return "an empty, . or .. segment (also a / at the start or the end) matches no path"
+    if glob.endswith(","):
+        return "it ends with a comma; write one pattern per line"
+    return None
+
+
 def parse_patterns(text, name):
     """Return [(regex, include)] for a newline-separated list; `#` starts a comment line."""
     patterns = []
@@ -76,11 +106,12 @@ def parse_patterns(text, name):
             continue
         include = not line.startswith("!")
         glob = line if include else line[1:]
-        # These would silently match nothing, and a rule that matches nothing skips a check.
-        if not glob or re.search(r"[{}?\\]", glob) or glob.startswith(("/", "./", "!")) or glob.endswith("/"):
+        fault = pattern_fault(glob)
+        if fault:
             raise ConfigError(
-                f"{name}: unsupported pattern {line!r}. Use paths from the repository root with * and **, "
-                "for example apps/web/**, and ! to exclude."
+                f"{name}: unsupported pattern {line!r}: {fault}. Use paths from the repository root with * and "
+                "**, for example apps/web/**, and ! to exclude. If the path really contains such a character, "
+                "write * in its place."
             )
         patterns.append((glob_regex(glob), include))
     if patterns and not patterns[0][1]:
