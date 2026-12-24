@@ -4,8 +4,9 @@ agent-ci is the CI of its owner's products, published so that others can use and
 
 ## Who can contribute
 
-Issues and pull requests are limited to collaborators, by a GitHub interaction limit. You are free to fork
-the repository under the [MIT License](LICENSE). Report a vulnerability as [SECURITY.md](SECURITY.md)
+The owner takes Issues and pull requests from collaborators only. A GitHub interaction limit usually enforces
+this; when it has lapsed, others can open them, but should not expect an answer. You are free to fork the
+repository under the [MIT License](LICENSE). Report a vulnerability as [SECURITY.md](SECURITY.md)
 describes, never in public.
 
 ## Make a change
