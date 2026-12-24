@@ -17,6 +17,14 @@ an Issue that misled Claude could have exposed them. No such case is known.
   verdict marker, the inputs and the check names are the same. `checks.yml` does not change; its callers
   only bump the pin.
 
+A fix for the shared checks (app-product-foundation/agent-ci#31). The review output does not change, and
+callers only bump the pin.
+
+- `action/setup-project` puts the directory of the real Node.js binary first on `PATH`. Before, `node` was a
+  pnpm shim that needed a variable from the job: a process with its own environment, for example a test
+  that runs a script with only `PATH` set, failed on CodeBuild Lambda, where the home is read-only, and
+  installed a second Node.js where the home is writable.
+
 ## [1.3.0] - 2026-12-24
 
 One shared check flow for products (app-product-foundation/agent-ci#28). The review output does not

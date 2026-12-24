@@ -53,7 +53,7 @@ permissions:
   issues: read
 jobs:
   claude:
-    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.3.1> # v1.3.1
+    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.3.2> # v1.3.2
     with:
       product-skill: .agents/skills/<product>-dev/SKILL.md
       merge-verdict: false
@@ -64,7 +64,7 @@ jobs:
 Pin the full commit SHA of the release tag, with the tag as a comment, as for every other action:
 
 ```sh
-gh api repos/app-product-foundation/agent-ci/commits/v1.3.1 --jq .sha
+gh api repos/app-product-foundation/agent-ci/commits/v1.3.2 --jq .sha
 ```
 
 Then:
@@ -203,7 +203,7 @@ permissions:
   actions: read   # finds the earlier run that passed the same tree
 jobs:
   checks:
-    uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.1> # v1.3.1
+    uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.2> # v1.3.2
     with:
       check-commands: |
         pnpm format:check
@@ -257,7 +257,7 @@ Pin the SHA of the release tag as for the review. Then:
      actions: read   # needed here too, or the workflow does not start
    jobs:
      checks:
-       uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.1> # v1.3.1
+       uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.2> # v1.3.2
        with:
          run-all: true   # no path rules, no reuse: every check, the full E2E and the audit
          # ... the same commands as in ci.yml
@@ -405,7 +405,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::<account-id>:role/<role>
           aws-region: us-east-1
-      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.3.1> # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.3.2> # v1.3.2
         with:
           parameter-name: /example/app/token
           env-name: APP_TOKEN
@@ -472,7 +472,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.3.1> # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.3.2> # v1.3.2
 ```
 
 It scans the workflows and composite actions under `.github/`, and annotates the file and line of each
