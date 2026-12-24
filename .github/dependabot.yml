@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directories: ["/", "/action/claude-review"]
+    directories: ["/", "/action/*"]
     schedule:
       interval: weekly
     cooldown:

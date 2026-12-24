@@ -1,0 +1,62 @@
+name: Install the E2E browsers
+description: >-
+  Hosted runners: the browsers of the project's own Playwright, cached per version. CodeBuild Arm
+  Lambda, which has no root for system libraries: a Chromium built for Amazon Linux, exported as
+  CHROMIUM_EXECUTABLE_PATH and CHROMIUM_LIBRARY_PATH.
+
+inputs:
+  directory:
+    description: "Directory of the package that depends on Playwright."
+    default: "."
+  browsers:
+    description: "Playwright browsers, separated by spaces."
+    default: chromium
+
+runs:
+  using: composite
+  steps:
+    - name: Read the Playwright version
+      id: playwright
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: |
+        if ! [[ $BROWSERS =~ ^[a-z]+(\ [a-z]+)*$ ]]; then
+          echo "::error title=E2E::e2e-browsers must be browser names separated by one space."
+          exit 1
+        fi
+        version=$(pnpm exec playwright --version | awk '{print $2}')
+        echo "key=$version-${BROWSERS// /-}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the browsers
+      id: cache
+      if: runner.environment == 'github-hosted'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.key }}
+
+    # The system libraries come from apt and are not cached, so install-deps always runs.
+    - name: Install the browsers
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+        CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        read -ra browsers <<< "$BROWSERS"
+        if [ "$CACHE_HIT" = true ]; then
+          pnpm exec playwright install-deps "${browsers[@]}"
+        else
+          pnpm exec playwright install --with-deps "${browsers[@]}"
+        fi
+
+    - name: Install Chromium for Lambda
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/scripts/install-lambda-chromium.sh
+      run: bash "$SCRIPT"

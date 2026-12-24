@@ -1,0 +1,12 @@
+name: Scan for secrets
+description: >-
+  Scans the whole Git history with gitleaks. Check out with fetch-depth 0 first. The repository's
+  .gitleaks.toml and .gitleaksignore apply.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCRIPT: ${{ github.action_path }}/scripts/scan-secrets.sh
+      run: bash "$SCRIPT"

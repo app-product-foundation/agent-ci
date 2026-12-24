@@ -5,11 +5,12 @@ Shared CI parts for product repositories:
 | Part | What it does | Use it as |
 |---|---|---|
 | Claude review | Reviews each pull request in two lanes, `code` and `security`. | the reusable workflow [`claude-review.yml`](.github/workflows/claude-review.yml) |
+| Shared checks | Format, lint, typecheck, tests, build, secret scan, E2E and dependency audit, with path rules and without repeating what an identical tree already passed. | the reusable workflow [`checks.yml`](.github/workflows/checks.yml) |
 | [`action/load-ssm-secret`](action/load-ssm-secret/action.yml) | Reads one AWS SSM SecureString, masks it, then exports it as an environment variable. | a step in a job that needs the secret |
 | [`action/check-secret-masking`](action/check-secret-masking/action.yml) | Fails when a workflow or composite action writes a secret it read at run time to `$GITHUB_ENV` or `$GITHUB_OUTPUT` unmasked. | a step in a CI job |
 
-The parts are independent. The two secret actions are described in
-[Run-time secrets](#run-time-secrets); **repositories that already call the Claude review have nothing
+The parts are independent. The checks are described in [Shared checks](#shared-checks) and the two secret
+actions in [Run-time secrets](#run-time-secrets); **repositories that already call the Claude review have nothing
 to change** to keep it working.
 
 ## Claude review
@@ -52,7 +53,7 @@ permissions:
   issues: read
 jobs:
   claude:
-    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.2.0> # v1.2.0
+    uses: app-product-foundation/agent-ci/.github/workflows/claude-review.yml@<SHA of v1.3.0> # v1.3.0
     with:
       product-skill: .agents/skills/<product>-dev/SKILL.md
       merge-verdict: false
@@ -63,7 +64,7 @@ jobs:
 Pin the full commit SHA of the release tag, with the tag as a comment, as for every other action:
 
 ```sh
-gh api repos/app-product-foundation/agent-ci/commits/v1.2.0 --jq .sha
+gh api repos/app-product-foundation/agent-ci/commits/v1.3.0 --jq .sha
 ```
 
 Then:
@@ -157,6 +158,198 @@ order, with plain `{{MARKER}}` replacement and no templating engine:
    `<!-- claude-review slug=<lane> sha=<head sha> verdict=PASS|HOLD -->`, is a contract with
    `agent-merge-check`, a merge gate that parses this marker; `tests/` holds a copy of its regex.
 
+## Shared checks
+
+[`checks.yml`](.github/workflows/checks.yml) runs a product's checks: one flow, one runner choice and
+one set of skip rules, instead of a copy in every repository. The commands, the paths and the triggers
+stay in the product, and so do its deploy steps.
+
+| When | What runs |
+|---|---|
+| Every pull request | `Checks` (format, lint, typecheck, tests and build in one job) and `Secret scan` (gitleaks, full history) |
+| Pull request that touches the matching paths | `E2E`, `Dependency audit`. The outputs `infra` and `product` let the caller gate its own jobs, such as `pulumi preview` |
+| Push | The same, except each check that already passed on an identical Git tree |
+| The cron in `e2e-schedule` | The full E2E, unless it already passed on this tree |
+| The cron in `audit-schedule` | The dependency audit |
+| `run-all: true`, a manual run, or any other event | Every configured check, always |
+
+### Adopting it
+
+Add `.github/workflows/ci.yml`:
+
+```yaml
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [dev]
+  schedule:
+    - cron: "0 18 * * *"    # daily: full E2E
+    - cron: "30 23 * * 0"   # weekly: dependency audit
+  workflow_dispatch:
+concurrency:
+  # The event name keeps a scheduled run and a push, which share a ref, from replacing each other.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+  actions: read   # finds the earlier run that passed the same tree
+jobs:
+  checks:
+    uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.0> # v1.3.0
+    with:
+      check-commands: |
+        pnpm format:check
+        pnpm lint
+        pnpm typecheck
+        pnpm test
+        pnpm build
+      e2e-commands: pnpm --filter web e2e
+      e2e-directory: apps/web
+      e2e-report-path: apps/web/playwright-report
+      e2e-paths: |
+        apps/web/**
+        packages/**
+        pnpm-lock.yaml
+      e2e-schedule: "0 18 * * *"
+      audit-schedule: "30 23 * * 0"
+      infra-paths: |
+        infra/**
+        services/**
+        !**/*.md
+  preview:
+    needs: [checks]
+    if: ${{ github.event_name == 'pull_request' && needs.checks.outputs.infra == 'true' }}
+    # ... the product's own `pulumi preview`
+  deploy:
+    needs: [checks]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.checks.result == 'success' }}
+    # ... the product's own deploy
+```
+
+Pin the SHA of the release tag as for the review. Then:
+
+1. **Check the project setup.** The workflow needs pnpm 11 or later, named in `packageManager` or
+   `devEngines` of `package.json`, a `pnpm-lock.yaml`, and a Node.js version in `devEngines`,
+   `.node-version`, `.nvmrc` or the input `node-version`.
+2. **Keep the pull request and the push in one workflow file.** A push reuses only results of the same
+   file. A deploy in another file cannot profit from the checks here.
+3. **Do not put `paths:` on the triggers or an `if:` on the `checks` job** when its checks are required.
+   GitHub then never reports `checks / Checks`, and the pull request waits forever. Use the path inputs:
+   a job that they skip still reports its check, as skipped, which counts as passed.
+4. **Update the names** in branch protection and merge gates: `checks / Checks`, `checks / Secret scan`,
+   `checks / E2E`, `checks / Dependency audit` (`<caller job> / <job>`), and `checks / Build` if you use it.
+   Require `checks / Plan` too.
+5. **Look at the first secret scan.** It covers the whole history, so it can report an old finding.
+   Revoke a real secret first; then list the finding in `.gitleaksignore`.
+6. **Before production, set `run-all: true`** in the release workflow:
+
+   ```yaml
+   jobs:
+     checks:
+       uses: app-product-foundation/agent-ci/.github/workflows/checks.yml@<SHA of v1.3.0> # v1.3.0
+       with:
+         run-all: true   # no path rules, no reuse: every check, the full E2E and the audit
+         # ... the same commands as in ci.yml
+   ```
+
+### Inputs of the shared checks
+
+| Input | Default | Purpose |
+|---|---|---|
+| `check-commands` | required | Commands of `Checks`, one per line. See [Commands](#commands). |
+| `build-commands` | `""` | Commands of a second job, `Build`. Only for a build that does not fit in `Checks`. |
+| `working-directory` | `.` | Directory of `package.json` and `pnpm-lock.yaml`. Every command runs there. |
+| `node-version` | `""` | Node.js version. Empty reads `devEngines`, `.node-version` or `.nvmrc` in `working-directory`. |
+| `fetch-depth` | `1` | Git history for `Checks` and `Build`; `0` is all of it. |
+| `product-paths` | `""` | `Checks` and `Build` run only when a changed file matches. Also sets the output `product`. |
+| `check-artifact-path` | `""` | Files to keep for 7 days as the artifact `check-files`. |
+| `build-cache-path` | `""` | Build tool cache to keep between hosted runs, such as `.turbo/cache`. |
+| `secret-scan` | `true` | Turn it off only in a second call in the same workflow. |
+| `e2e-commands` | `""` | E2E commands for pull requests and pushes. Empty: none there. |
+| `e2e-full-commands` | `""` | E2E commands for `e2e-schedule` and `run-all`. Empty: `e2e-commands`. |
+| `e2e-paths` | `""` | `E2E` runs only when a changed file matches. |
+| `e2e-schedule` | `""` | Cron of the caller that runs the full E2E. |
+| `e2e-directory` | `.` | Directory of the package that depends on Playwright, from the repository root. |
+| `e2e-browsers` | `chromium` | Playwright browsers, separated by spaces. Empty installs none, for E2E without Playwright. |
+| `e2e-report-path` | `""` | Files to keep for 7 days as the artifact `e2e-report`. |
+| `audit-commands` | `pnpm audit --audit-level high` | Audit commands; all of them run, also after a failure. Empty: no audit. |
+| `audit-paths` | `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `package-lock.json` in any directory | `Dependency audit` runs only when a changed file matches. |
+| `audit-schedule` | `""` | Cron of the caller that runs the audit. |
+| `infra-paths` | `""` | Sets the output `infra`. |
+| `run-all` | `false` | Run every configured check: no path rules and no reuse. |
+| `runner` | `"ubuntu-latest"` | `runs-on` as JSON: a string or a list of labels. A bare label also works. |
+| `codebuild-project` | `""` | When set, run on `codebuild-<project>-<run id>-<attempt>` instead of `runner`. |
+| `codebuild-image` | `arm-lambda-nodejs24` | CodeBuild image label. |
+| `check-instance-size` | `8GB` | CodeBuild size of `Checks` and `Build`. The CPU of Lambda grows with its memory. |
+| `e2e-instance-size` | `4GB` | CodeBuild size of `E2E`. The other jobs use `1GB`. |
+| `timeout-minutes` | `0` | Timeout of `Checks`, `Build` and `E2E`; `0` means 30, or 13 on CodeBuild. |
+
+Outputs: `product` and `infra`, each `false` only when the change is known and no file matches the list,
+otherwise `true`. There are no secrets: the jobs run the pull request's code with a read-only token.
+
+#### Commands
+
+Each line is one command. It runs in its own `bash -euo pipefail`, so `VAR=x pnpm build` works, and an
+`export` does not reach the next line. A line cannot continue on the next; put longer scripts in the
+repository. `Checks` stops at the first failure. The job summary lists how long each command took.
+
+#### Path lists
+
+One pattern per line, from the repository root. `*` matches within a directory, `**` across directories,
+`!` excludes, and the last matching pattern decides, as in `on.<event>.paths`. Other special characters are
+rejected or literal, because a pattern that never matches would silently skip a check.
+
+- An empty list means always.
+- A change to the calling workflow file matches every list.
+- If the changed files cannot be found out, everything runs.
+- On a push, the lists apply only when the previous commit of the branch passed this workflow. Otherwise
+  every check runs, so a failed check cannot reach a deploy behind a later, unrelated push.
+
+#### Reusing the result of an identical tree
+
+A merge commit usually has the same Git tree as the pull request's last run, because GitHub tests the
+merge result. On a push, a check is skipped only when all of this is true:
+
+- a run of the **same workflow file** in the **same repository** succeeded as a whole, not from a fork;
+- it ran for the pushed commit, or for a head that the pushed merge commit merges;
+- it tested the **same tree**, and the same check, with the same commands, versions, runner and release of this
+  workflow, succeeded there (a skipped job does not count).
+
+If anything is missing or a lookup fails, the check runs. A squash or rebase merge has no link to the
+tested head, so its checks always run. The scheduled E2E follows the same rule, so it runs only when the
+branch changed; the scheduled audit always runs, because advisories appear without a commit.
+Why it works this way: [ADR 0005](docs/adr/0005-identical-tree-reuse.md).
+
+#### On CodeBuild Lambda
+
+Set `codebuild-project` (for example `${{ vars.CI_RUNNER == 'codebuild' && '<project>' || '' }}`). The
+workflow then keeps every timeout below Lambda's 15 minutes, moves `HOME` to a writable directory, and
+uses no pnpm or browser cache.
+
+- If `Checks` does not finish in 13 minutes, move the build to `build-commands`, or raise
+  `check-instance-size`.
+- `E2E` gets a Chromium built for Amazon Linux, on Arm images only. It exports `CHROMIUM_EXECUTABLE_PATH`
+  and `CHROMIUM_LIBRARY_PATH`, and `playwright.config` must use them:
+
+  ```ts
+  const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH;
+  // in `use`:
+  launchOptions: executablePath
+    ? {
+        executablePath,
+        args: ["--no-zygote"],   // Lambda forbids the namespaces of Chromium's sandbox
+        env: { ...process.env, LD_LIBRARY_PATH: process.env.CHROMIUM_LIBRARY_PATH ?? "" },
+      }
+    : {},
+  ```
+
+#### More than one package
+
+A repository with several lockfiles calls the workflow once per package, in jobs with different names,
+with its own `working-directory` and paths. Set `secret-scan: false` in all but one, and
+`check-artifact-path` and `e2e-report-path` in one only, because artifact names are fixed.
+
 ## Run-time secrets
 
 GitHub masks the secrets stored in GitHub. It does not mask a value that a step reads from AWS SSM,
@@ -196,7 +389,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::<account-id>:role/<role>
           aws-region: us-east-1
-      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.2.0> # v1.2.0
+      - uses: app-product-foundation/agent-ci/action/load-ssm-secret@<SHA of v1.3.0> # v1.3.0
         with:
           parameter-name: /example/app/token
           env-name: APP_TOKEN
@@ -263,7 +456,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.2.0> # v1.2.0
+      - uses: app-product-foundation/agent-ci/action/check-secret-masking@<SHA of v1.3.0> # v1.3.0
 ```
 
 It scans the workflows and composite actions under `.github/`, and annotates the file and line of each
@@ -331,13 +524,13 @@ Why it is a separate check and not an existing linter:
 ## Versioning
 
 Releases are SemVer tags `vX.Y.Z`; there is no moving `v1` tag. One version covers the
-review and both secret actions. A breaking change to the inputs of any of them, the verdict marker or
-check names is a major release. A change that makes `check-secret-masking` report more can fail a
+review, the shared checks and both secret actions. A breaking change to the inputs of any of them, the
+verdict marker or check names is a major release. A change that makes `check-secret-masking` report more can fail a
 caller's CI, so it is listed in [`CHANGELOG.md`](CHANGELOG.md), as is a prompt change, which changes
 review output. Both can come in a minor release.
 
-The reusable workflow uses the composite action by commit SHA. A commit cannot contain its own
-SHA, so the ref points at the latest earlier commit that changed `action/` or `prompts/`, and CI
+The reusable workflows use the composite actions by commit SHA. A commit cannot contain its own
+SHA, so the refs point at the latest earlier commit that changed `action/` or `prompts/`, and CI
 checks that those trees are identical. This covers all of `action/`, so a change to a secret action
 needs the new pin too. To change an action or the prompts:
 
@@ -351,8 +544,8 @@ git tag -a vX.Y.Z -m vX.Y.Z <merge commit> && git push origin vX.Y.Z
 gh release create vX.Y.Z --repo app-product-foundation/agent-ci --verify-tag --notes-file <notes>
 ```
 
-CI on the tag runs `scripts/action-ref.sh check vX.Y.Z`, which also requires the action ref's
-comment and `CHANGELOG.md` to name the tag.
+CI on the tag runs `scripts/action-ref.sh check vX.Y.Z`, which also requires the comment of
+the action refs and `CHANGELOG.md` to name the tag.
 
 ## Development
 
@@ -360,7 +553,7 @@ comment and `CHANGELOG.md` to name the tag.
 python3 -m unittest discover -s tests          # all tests, with a stubbed aws
 UPDATE_SNAPSHOTS=1 python3 -m unittest discover -s tests   # after an intended prompt change
 scripts/action-ref.sh check
-actionlint && shellcheck action/claude-review/scripts/*.sh scripts/*.sh && zizmor .
+actionlint && shellcheck action/*/scripts/*.sh scripts/*.sh && zizmor .
 python3 -I action/check-secret-masking/scripts/check-secret-masking.py --extra-paths action
 ```
 
@@ -369,5 +562,7 @@ python3 -I action/check-secret-masking/scripts/check-secret-masking.py --extra-p
 exported variable is exact.
 [`dogfood-review.yml`](.github/workflows/dogfood-review.yml) reviews this repository's own pull
 requests with the reusable workflow from the PR, with `merge-verdict: true`.
+[`dogfood-checks.yml`](.github/workflows/dogfood-checks.yml) runs the shared checks on the small product in
+`tests/fixtures/checks-product`.
 
 Decisions are recorded in [`docs/adr/`](docs/adr/).

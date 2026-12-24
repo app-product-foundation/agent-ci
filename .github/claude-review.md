@@ -6,8 +6,10 @@ This repository is the shared review skeleton that other repositories pin. Check
 
 - The marker line in `prompts/review/verdict.md` still matches the `MARKER` regex in
   `tests/test_render_prompt.py`, and both stay equal to the one in `agent-merge-check`.
-- Inputs, check names (`Claude review`, `Claude security review`) and the marker are not changed
-  without a major version bump in `CHANGELOG.md`.
+- Inputs, check names (`Claude review`, `Claude security review`, and the job names in `checks.yml`) and
+  the marker are not changed without a major version bump in `CHANGELOG.md`.
+- The skip rules of `action/plan-checks` fail safe: when something is missing, wrong or cannot be read,
+  the check runs. An input that changes what a job checks is in `SETTINGS`.
 - A prompt change updates `tests/snapshots/` and has a `CHANGELOG.md` entry that says the review
   output changes.
 
