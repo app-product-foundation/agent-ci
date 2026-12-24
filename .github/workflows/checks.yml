@@ -156,9 +156,9 @@ jobs:
       product: ${{ steps.plan.outputs.product }}
       infra: ${{ steps.plan.outputs.infra }}
     steps:
-      # agent-ci action refs (content of v1.3.1); see the header.
+      # agent-ci action refs (content of v1.3.2); see the header.
       - id: plan
-        uses: app-product-foundation/agent-ci/action/plan-checks@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+        uses: app-product-foundation/agent-ci/action/plan-checks@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         with:
           workflow-inputs: ${{ toJSON(inputs) }}
           job-context: ${{ toJSON(job) }}
@@ -180,13 +180,13 @@ jobs:
         with:
           fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/setup-project@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/setup-project@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         with:
           working-directory: ${{ inputs.working-directory }}
           node-version: ${{ inputs.node-version }}
           build-cache-path: ${{ inputs.build-cache-path }}
           build-cache-scope: checks
-      - uses: app-product-foundation/agent-ci/action/run-commands@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/run-commands@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         with:
           title: Checks
           commands: ${{ inputs.check-commands }}
@@ -216,13 +216,13 @@ jobs:
         with:
           fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/setup-project@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/setup-project@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         with:
           working-directory: ${{ inputs.working-directory }}
           node-version: ${{ inputs.node-version }}
           build-cache-path: ${{ inputs.build-cache-path }}
           build-cache-scope: build
-      - uses: app-product-foundation/agent-ci/action/run-commands@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/run-commands@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         with:
           title: Build
           commands: ${{ inputs.build-commands }}
@@ -241,7 +241,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/scan-secrets@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/scan-secrets@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
 
   e2e:
     name: E2E
@@ -256,18 +256,18 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/setup-project@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/setup-project@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         with:
           working-directory: ${{ inputs.working-directory }}
           node-version: ${{ inputs.node-version }}
           build-cache-path: ${{ inputs.build-cache-path }}
           build-cache-scope: e2e
-      - uses: app-product-foundation/agent-ci/action/install-browsers@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/install-browsers@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         if: ${{ inputs.e2e-browsers != '' }}
         with:
           directory: ${{ inputs.e2e-directory }}
           browsers: ${{ inputs.e2e-browsers }}
-      - uses: app-product-foundation/agent-ci/action/run-commands@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/run-commands@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         with:
           title: E2E
           commands: ${{ needs.plan.outputs.e2e-full == 'true' && inputs.e2e-full-commands || inputs.e2e-commands || inputs.e2e-full-commands }}
@@ -297,12 +297,12 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: app-product-foundation/agent-ci/action/setup-project@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/setup-project@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         with:
           working-directory: ${{ inputs.working-directory }}
           node-version: ${{ inputs.node-version }}
           install: false
-      - uses: app-product-foundation/agent-ci/action/run-commands@ea16f6a6dfc201d66ff8079b12bc36beac2639b5 # v1.3.1
+      - uses: app-product-foundation/agent-ci/action/run-commands@304d167ba586f89ed79f4c146e50a6c51ec0f5db # v1.3.2
         with:
           title: Dependency audit
           commands: ${{ inputs.audit-commands }}
