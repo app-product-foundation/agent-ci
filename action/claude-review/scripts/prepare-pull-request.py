@@ -11,7 +11,8 @@ Files in --output-dir:
   issue-<owner>-<repo>-<n>.md   each Issue the pull request closes
 
 Anyone can comment on a public repository, so an Issue's comments are written only when their author
-has a role in it (TRUSTED_ASSOCIATIONS); the file says how many were left out. An Issue that cannot be
+has a role in it (TRUSTED_ASSOCIATIONS); the file says how many were left out. Bodies and comments are
+quoted with "> ", so that their text cannot pass for a heading of this script, such as a comment of the owner. An Issue that cannot be
 read, for example in another private repository, gets a file that says so.
 
 Usage: prepare-pull-request.py --repository <owner/repo> --pr-number <n> --base-sha <sha>
@@ -72,6 +73,10 @@ def labels(item):
     return ", ".join(label["name"] for label in item.get("labels") or []) or "none"
 
 
+def quoted(text):
+    return "\n".join(f"> {line}" for line in (text or "(empty)").splitlines())
+
+
 def closing_issues(pull_request):
     """The (repository, number) pairs of the Issues the pull request closes."""
     return [
@@ -92,7 +97,7 @@ def pull_request_text(pull_request):
         "",
         "## Body",
         "",
-        pull_request.get("body") or "(empty)",
+        quoted(pull_request.get("body")),
         "",
     ])
 
@@ -110,11 +115,11 @@ def issue_text(repository, issue):
         "",
         "## Body",
         "",
-        issue.get("body") or "(empty)",
+        quoted(issue.get("body")),
         "",
     ]
     for comment in trusted:
-        lines += [f"## Comment by {login(comment)}, {comment.get('createdAt', '')}", "", comment["body"], ""]
+        lines += [f"## Comment by {login(comment)}, {comment.get('createdAt', '')}", "", quoted(comment["body"]), ""]
     return "\n".join(lines)
 
 

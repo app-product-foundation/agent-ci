@@ -13,6 +13,8 @@ an Issue that misled Claude could have exposed them. No such case is known.
   web tools, no MCP servers.
 - A new step writes the pull request, its diff and the Issues it closes to files before Claude runs. Issue
   comments count only from owners, members and collaborators.
+- The runner needs Git 2.41 or later, which GitHub-hosted runners have. A direct caller of the composite
+  action must give `base-sha` with `rules-ref: head` too.
 - **Review output may change:** the prompts name these files instead of commands. The comment format, the
   verdict marker, the inputs and the check names are the same. `checks.yml` does not change; its callers
   only bump the pin.

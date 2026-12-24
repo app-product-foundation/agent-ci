@@ -148,7 +148,7 @@ settings from the checkout either.
 A step before Claude writes the pull request, its diff and the Issues it closes to files, with Issue
 comments only from owners, members and collaborators. Claude reads those, the checkout and the rules with
 Read, Grep and Glob. It has no shell, no web tools, no MCP servers and no way to write; the action checks
-its final reply for secrets and posts it.
+its final reply for secrets and posts it. The step needs Git 2.41 or later on the runner.
 
 ### How the prompt is built
 
