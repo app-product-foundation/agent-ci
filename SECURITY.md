@@ -14,7 +14,8 @@ Only the latest release gets fixes. A release that fixes a vulnerability says so
 ## What callers must do
 
 - Pin the full commit SHA of a release, and let Dependabot propose the next one.
-- Call the workflows from `pull_request`, never from `pull_request_target`.
+- Call the Claude review from `pull_request`. Never call any workflow of this repository from
+  `pull_request_target`.
 - Pass only `CLAUDE_CODE_OAUTH_TOKEN`, and grant only the permissions shown in the [README](README.md).
 - Keep `rules-ref: base`, so that a pull request cannot change the rules it is reviewed against.
 
