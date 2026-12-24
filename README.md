@@ -582,3 +582,8 @@ requests with the reusable workflow from the PR, with `merge-verdict: true`.
 `tests/fixtures/checks-product`.
 
 Decisions are recorded in [`docs/adr/`](docs/adr/).
+
+## Security and licence
+
+Report vulnerabilities as [SECURITY.md](SECURITY.md) describes. The code is under the
+[MIT License](LICENSE).
