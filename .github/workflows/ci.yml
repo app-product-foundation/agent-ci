@@ -1,6 +1,6 @@
 # agent-ci's own checks: workflow and shell lint, workflow security, unmasked run-time secrets, the
 # tests, the load-ssm-secret action on a real runner, and the release-ref check (the reusable
-# workflow's action ref has this commit's action/ and prompts/ trees; on a tag, it also names the
+# workflows' action refs have this commit's action/ and prompts/ trees; on a tag, it also names the
 # tag). GitHub-hosted runners only.
 name: CI
 
@@ -34,7 +34,7 @@ jobs:
       - name: actionlint
         run: actionlint
       - name: shellcheck
-        run: shellcheck action/claude-review/scripts/*.sh scripts/*.sh
+        run: shellcheck action/*/scripts/*.sh scripts/*.sh
       - name: zizmor
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,7 +113,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the action ref in claude-review.yml
+      - name: Check the action refs in claude-review.yml and checks.yml
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: bash scripts/action-ref.sh check "$TAG"

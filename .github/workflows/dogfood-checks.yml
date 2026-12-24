@@ -1,0 +1,57 @@
+# Runs the shared checks (checks.yml from this commit) on a small product in tests/fixtures, as a
+# product would call them: on pull requests, and on the push to main, which reuses the results of the
+# merged pull request when the tree is the same.
+name: Dogfood checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: dogfood-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  checks:
+    name: Shared
+    uses: ./.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/checks-product
+      check-commands: |
+        pnpm test
+        pnpm build
+        test -s dist/index.html
+      check-artifact-path: tests/fixtures/checks-product/dist
+      e2e-commands: pnpm e2e
+      e2e-directory: tests/fixtures/checks-product
+      e2e-report-path: tests/fixtures/checks-product/playwright-report
+      e2e-paths: |
+        tests/fixtures/checks-product/**
+        action/**
+        .github/workflows/checks.yml
+      infra-paths: architecture/**
+
+  # Stands for a product's deploy job: it must run although the shared workflow skipped a job (Build is
+  # never configured here), and it reads the path outputs.
+  after:
+    name: After the shared checks
+    needs: [checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check the outputs
+        env:
+          PRODUCT: ${{ needs.checks.outputs.product }}
+          INFRA: ${{ needs.checks.outputs.infra }}
+        run: |
+          echo "product=$PRODUCT infra=$INFRA"
+          [ "$PRODUCT" = true ]
+          [[ $INFRA =~ ^(true|false)$ ]]

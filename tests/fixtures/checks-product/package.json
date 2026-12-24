@@ -1,0 +1,15 @@
+{
+  "name": "checks-product",
+  "private": true,
+  "description": "A minimal product that dogfood-checks.yml runs the shared checks on.",
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "test": "node --test \"src/**/*.test.js\"",
+    "build": "node src/build.js",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

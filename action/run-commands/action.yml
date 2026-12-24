@@ -1,0 +1,30 @@
+name: Run commands
+description: >-
+  Runs a list of commands, one per line, each in its own log group and shell, and writes how long each
+  took to the job summary.
+
+inputs:
+  commands:
+    description: "One command per line. Empty lines and lines that start with # are ignored."
+    required: true
+  working-directory:
+    description: "Directory to run in, relative to the workspace."
+    default: "."
+  title:
+    description: "Title of the summary table and of error annotations."
+    required: true
+  keep-going:
+    description: "Run the remaining commands after a failure. The step still fails."
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        COMMANDS: ${{ inputs.commands }}
+        COMMANDS_DIRECTORY: ${{ inputs.working-directory }}
+        COMMANDS_TITLE: ${{ inputs.title }}
+        COMMANDS_KEEP_GOING: ${{ inputs.keep-going }}
+        SCRIPT: ${{ github.action_path }}/scripts/run-commands.py
+      run: python3 -I "$SCRIPT"

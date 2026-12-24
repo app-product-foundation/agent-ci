@@ -1,0 +1,56 @@
+name: Plan the checks
+description: >-
+  Decides which parts of checks.yml run: path rules, schedules, and the reuse of an earlier run that
+  passed the same checks on the same Git tree. Runs nothing from the repository and needs no checkout.
+
+inputs:
+  workflow-inputs:
+    description: "toJSON(inputs) of checks.yml."
+    required: true
+  job-context:
+    description: "toJSON(job), for the commit of the shared workflow."
+    required: true
+  github-token:
+    description: "Token with contents: read and actions: read."
+    required: true
+
+outputs:
+  checks:
+    description: "true or false: run the Checks job."
+    value: ${{ steps.plan.outputs.checks }}
+  build:
+    description: "true or false: run the Build job."
+    value: ${{ steps.plan.outputs.build }}
+  secret-scan:
+    description: "true or false: run the Secret scan job."
+    value: ${{ steps.plan.outputs.secret-scan }}
+  e2e:
+    description: "true or false: run the E2E job."
+    value: ${{ steps.plan.outputs.e2e }}
+  e2e-full:
+    description: "true when E2E runs the full suite."
+    value: ${{ steps.plan.outputs.e2e-full }}
+  audit:
+    description: "true or false: run the Dependency audit job."
+    value: ${{ steps.plan.outputs.audit }}
+  product:
+    description: "false only when no changed file matches product-paths."
+    value: ${{ steps.plan.outputs.product }}
+  infra:
+    description: "false only when no changed file matches infra-paths."
+    value: ${{ steps.plan.outputs.infra }}
+  marker:
+    description: "Step name that records the tested tree and the digest of each part."
+    value: ${{ steps.plan.outputs.marker }}
+
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        WORKFLOW_INPUTS: ${{ inputs.workflow-inputs }}
+        JOB_CONTEXT: ${{ inputs.job-context }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        SCRIPT: ${{ github.action_path }}/scripts/plan-checks.py
+      run: python3 -I "$SCRIPT"

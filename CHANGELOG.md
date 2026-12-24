@@ -2,6 +2,21 @@
 
 Each release says whether the review output changes. Prompt changes are behaviour changes.
 
+## [1.3.0] - 2026-12-24
+
+One shared check flow for products (app-product-foundation/agent-ci#28). The review output does not
+change: the prompts, the comment format, the verdict marker, the inputs and the check names of the
+review are the same as 1.2.0, and its callers only bump the pin.
+
+- New reusable workflow `checks.yml`: format, lint, typecheck, tests and build in one job, a secret scan,
+  E2E and a dependency audit. A product passes its commands and paths; see README "Shared checks".
+- Path lists decide whether E2E and the audit run, and set the output `infra`. The optional `product-paths`
+  does the same for `Checks` and `Build`, and sets the output `product`.
+- A push skips a check that already passed on an identical Git tree, except the secret scan; `run-all: true` turns every skip
+  rule off. ADR 0005 records what is trusted.
+- It runs on GitHub-hosted runners or on CodeBuild Lambda, chosen as in `claude-review.yml`.
+- `scripts/action-ref.sh` now keeps the refs of both reusable workflows in step.
+
 ## [1.2.0] - 2026-12-22
 
 The reviews always use the newest Sonnet (app-product-foundation/agent-ci#25). **Review output

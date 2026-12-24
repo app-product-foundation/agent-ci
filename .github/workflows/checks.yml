@@ -1,0 +1,310 @@
+# Reusable checks (app-product-foundation/agent-ci#28): one flow for every product. A caller owns the triggers
+# and passes its commands and paths; see README.md "Shared checks".
+#
+#   Pull request          Checks and Secret scan; E2E and Dependency audit when their paths changed
+#   Push                  Secret scan, and what did not already pass on an identical Git tree
+#   Schedule              the full E2E or the audit, by cron
+#   Other events, run-all every configured part
+#
+# `Plan` decides (action/plan-checks). Every other job runs unless Plan says "false", so a failed Plan
+# runs everything. The jobs are written out with fixed names, so a skipped job still reports the check
+# that branch protection requires. action/plan-checks reads the names too.
+#
+# The action refs below must point at a commit whose action/ and prompts/ trees equal this commit's;
+# ci.yml checks it, and scripts/action-ref.sh rewrites them.
+name: Checks
+
+on:
+  workflow_call:
+    inputs:
+      check-commands:
+        description: "Format, lint, typecheck, test and build commands, one per line, run in order in one job."
+        type: string
+        required: true
+      build-commands:
+        description: "Commands for a second job, Build. Only for a build that does not fit in Checks."
+        type: string
+        default: ""
+      working-directory:
+        description: "Directory of package.json and pnpm-lock.yaml. Every command runs there."
+        type: string
+        default: "."
+      node-version:
+        description: "Node.js version. Empty reads devEngines, .node-version or .nvmrc in working-directory."
+        type: string
+        default: ""
+      fetch-depth:
+        description: "Git history for Checks and Build. 0 is all of it."
+        type: number
+        default: 1
+      product-paths:
+        description: "Checks and Build run only when a changed file matches. Empty: always."
+        type: string
+        default: ""
+      check-artifact-path:
+        description: "Files of the Checks job, from the repository root, to keep for 7 days as the artifact check-files."
+        type: string
+        default: ""
+      build-cache-path:
+        description: "Build tool cache to keep between hosted runs, from the repository root, such as .turbo/cache."
+        type: string
+        default: ""
+      secret-scan:
+        description: "Scan the Git history with gitleaks. Turn it off only in a second call in the same workflow."
+        type: boolean
+        default: true
+      e2e-commands:
+        description: "E2E commands, one per line. Empty: no E2E on pull requests and pushes."
+        type: string
+        default: ""
+      e2e-full-commands:
+        description: "Full E2E commands, for e2e-schedule and run-all. Empty: e2e-commands."
+        type: string
+        default: ""
+      e2e-paths:
+        description: "E2E runs only when a changed file matches. Empty: always."
+        type: string
+        default: ""
+      e2e-schedule:
+        description: "Cron of the caller's schedule that runs the full E2E when the branch changed."
+        type: string
+        default: ""
+      e2e-directory:
+        description: "Directory of the package that depends on Playwright, from the repository root."
+        type: string
+        default: "."
+      e2e-browsers:
+        description: "Playwright browsers to install, separated by spaces. Empty: none."
+        type: string
+        default: chromium
+      e2e-report-path:
+        description: "Files of the E2E job, from the repository root, to keep for 7 days as the artifact e2e-report."
+        type: string
+        default: ""
+      audit-commands:
+        description: "Dependency audit commands, one per line; all of them run. Empty: no audit."
+        type: string
+        default: pnpm audit --audit-level high
+      audit-paths:
+        description: "The audit runs only when a changed file matches. Empty: always."
+        type: string
+        default: |
+          **/pnpm-lock.yaml
+          **/pnpm-workspace.yaml
+          **/package-lock.json
+      audit-schedule:
+        description: "Cron of the caller's schedule that runs the audit."
+        type: string
+        default: ""
+      infra-paths:
+        description: "Sets the output infra, for the caller's own infrastructure jobs."
+        type: string
+        default: ""
+      run-all:
+        description: "Run every configured part: no path rules, no reuse of earlier runs. Set it before production."
+        type: boolean
+        default: false
+      runner:
+        description: "runs-on value as JSON (a string or a list of labels). A bare label also works."
+        type: string
+        default: '"ubuntu-latest"'
+      codebuild-project:
+        description: "When set, run on the CodeBuild runner of this project instead of `runner`."
+        type: string
+        default: ""
+      codebuild-image:
+        description: "CodeBuild image label, used with codebuild-project."
+        type: string
+        default: arm-lambda-nodejs24
+      check-instance-size:
+        description: "CodeBuild size of Checks and Build. The CPU of Lambda grows with its memory."
+        type: string
+        default: 8GB
+      e2e-instance-size:
+        description: "CodeBuild size of E2E."
+        type: string
+        default: 4GB
+      timeout-minutes:
+        description: "Timeout of Checks, Build and E2E. 0 means 30, or 13 on CodeBuild, which is also the most there."
+        type: number
+        default: 0
+    outputs:
+      product:
+        description: "false when no changed file matches product-paths, otherwise true."
+        value: ${{ jobs.plan.outputs.product || 'true' }}
+      infra:
+        description: "false when no changed file matches infra-paths, otherwise true."
+        value: ${{ jobs.plan.outputs.infra || 'true' }}
+
+permissions: {}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ${{ inputs.codebuild-project != '' && fromJSON(format('["codebuild-{0}-{1}-{2}","image:{3}","instance-size:{4}","checks-plan"]', inputs.codebuild-project, github.run_id, github.run_attempt, inputs.codebuild-image, '1GB')) || ((startsWith(inputs.runner, '[') || startsWith(inputs.runner, '"')) && fromJSON(inputs.runner) || inputs.runner) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read # commits and trees, for the path rules
+      actions: read # earlier runs of the caller, for the identical-tree rule
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+      build: ${{ steps.plan.outputs.build }}
+      secret-scan: ${{ steps.plan.outputs.secret-scan }}
+      e2e: ${{ steps.plan.outputs.e2e }}
+      e2e-full: ${{ steps.plan.outputs.e2e-full }}
+      audit: ${{ steps.plan.outputs.audit }}
+      product: ${{ steps.plan.outputs.product }}
+      infra: ${{ steps.plan.outputs.infra }}
+    steps:
+      # agent-ci action refs (content of v1.3.0); see the header.
+      - id: plan
+        uses: app-product-foundation/agent-ci/action/plan-checks@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        with:
+          workflow-inputs: ${{ toJSON(inputs) }}
+          job-context: ${{ toJSON(job) }}
+          github-token: ${{ github.token }}
+      # Later runs read the name of this step, so it must be the marker and nothing else.
+      - name: ${{ steps.plan.outputs.marker }}
+        run: echo "The name of this step records the tested tree and checks for later runs."
+
+  checks:
+    name: Checks
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.outputs.checks != 'false' }}
+    runs-on: ${{ inputs.codebuild-project != '' && fromJSON(format('["codebuild-{0}-{1}-{2}","image:{3}","instance-size:{4}","checks-main"]', inputs.codebuild-project, github.run_id, github.run_attempt, inputs.codebuild-image, inputs.check-instance-size)) || ((startsWith(inputs.runner, '[') || startsWith(inputs.runner, '"')) && fromJSON(inputs.runner) || inputs.runner) }}
+    timeout-minutes: ${{ inputs.codebuild-project != '' && (inputs.timeout-minutes > 0 && inputs.timeout-minutes < 13 && inputs.timeout-minutes || 13) || (inputs.timeout-minutes > 0 && inputs.timeout-minutes || 30) }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - uses: app-product-foundation/agent-ci/action/setup-project@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          node-version: ${{ inputs.node-version }}
+          build-cache-path: ${{ inputs.build-cache-path }}
+          build-cache-scope: checks
+      - uses: app-product-foundation/agent-ci/action/run-commands@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        with:
+          title: Checks
+          commands: ${{ inputs.check-commands }}
+          working-directory: ${{ inputs.working-directory }}
+      # A failed upload, for example when the artifact storage is full, must not fail the checks.
+      - name: Upload the files to keep
+        if: ${{ !cancelled() && inputs.check-artifact-path != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-files
+          path: ${{ inputs.check-artifact-path }}
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
+  build:
+    name: Build
+    needs: [plan]
+    if: ${{ !cancelled() && inputs.build-commands != '' && needs.plan.outputs.build != 'false' }}
+    runs-on: ${{ inputs.codebuild-project != '' && fromJSON(format('["codebuild-{0}-{1}-{2}","image:{3}","instance-size:{4}","checks-build"]', inputs.codebuild-project, github.run_id, github.run_attempt, inputs.codebuild-image, inputs.check-instance-size)) || ((startsWith(inputs.runner, '[') || startsWith(inputs.runner, '"')) && fromJSON(inputs.runner) || inputs.runner) }}
+    timeout-minutes: ${{ inputs.codebuild-project != '' && (inputs.timeout-minutes > 0 && inputs.timeout-minutes < 13 && inputs.timeout-minutes || 13) || (inputs.timeout-minutes > 0 && inputs.timeout-minutes || 30) }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - uses: app-product-foundation/agent-ci/action/setup-project@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          node-version: ${{ inputs.node-version }}
+          build-cache-path: ${{ inputs.build-cache-path }}
+          build-cache-scope: build
+      - uses: app-product-foundation/agent-ci/action/run-commands@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        with:
+          title: Build
+          commands: ${{ inputs.build-commands }}
+          working-directory: ${{ inputs.working-directory }}
+
+  secret-scan:
+    name: Secret scan
+    needs: [plan]
+    if: ${{ !cancelled() && inputs.secret-scan && needs.plan.outputs.secret-scan != 'false' }}
+    runs-on: ${{ inputs.codebuild-project != '' && fromJSON(format('["codebuild-{0}-{1}-{2}","image:{3}","instance-size:{4}","checks-secret-scan"]', inputs.codebuild-project, github.run_id, github.run_attempt, inputs.codebuild-image, '1GB')) || ((startsWith(inputs.runner, '[') || startsWith(inputs.runner, '"')) && fromJSON(inputs.runner) || inputs.runner) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: app-product-foundation/agent-ci/action/scan-secrets@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+
+  e2e:
+    name: E2E
+    needs: [plan]
+    if: ${{ !cancelled() && (inputs.e2e-commands != '' || inputs.e2e-full-commands != '') && needs.plan.outputs.e2e != 'false' }}
+    runs-on: ${{ inputs.codebuild-project != '' && fromJSON(format('["codebuild-{0}-{1}-{2}","image:{3}","instance-size:{4}","checks-e2e"]', inputs.codebuild-project, github.run_id, github.run_attempt, inputs.codebuild-image, inputs.e2e-instance-size)) || ((startsWith(inputs.runner, '[') || startsWith(inputs.runner, '"')) && fromJSON(inputs.runner) || inputs.runner) }}
+    timeout-minutes: ${{ inputs.codebuild-project != '' && (inputs.timeout-minutes > 0 && inputs.timeout-minutes < 13 && inputs.timeout-minutes || 13) || (inputs.timeout-minutes > 0 && inputs.timeout-minutes || 30) }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: app-product-foundation/agent-ci/action/setup-project@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          node-version: ${{ inputs.node-version }}
+          build-cache-path: ${{ inputs.build-cache-path }}
+          build-cache-scope: e2e
+      - uses: app-product-foundation/agent-ci/action/install-browsers@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        if: ${{ inputs.e2e-browsers != '' }}
+        with:
+          directory: ${{ inputs.e2e-directory }}
+          browsers: ${{ inputs.e2e-browsers }}
+      - uses: app-product-foundation/agent-ci/action/run-commands@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        with:
+          title: E2E
+          commands: ${{ needs.plan.outputs.e2e-full == 'true' && inputs.e2e-full-commands || inputs.e2e-commands || inputs.e2e-full-commands }}
+          working-directory: ${{ inputs.working-directory }}
+      # A failed upload, for example when the artifact storage is full, must not fail the checks.
+      - name: Upload the files to keep
+        if: ${{ !cancelled() && inputs.e2e-report-path != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report
+          path: ${{ inputs.e2e-report-path }}
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
+  audit:
+    name: Dependency audit
+    needs: [plan]
+    if: ${{ !cancelled() && inputs.audit-commands != '' && needs.plan.outputs.audit != 'false' }}
+    runs-on: ${{ inputs.codebuild-project != '' && fromJSON(format('["codebuild-{0}-{1}-{2}","image:{3}","instance-size:{4}","checks-audit"]', inputs.codebuild-project, github.run_id, github.run_attempt, inputs.codebuild-image, '1GB')) || ((startsWith(inputs.runner, '[') || startsWith(inputs.runner, '"')) && fromJSON(inputs.runner) || inputs.runner) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: app-product-foundation/agent-ci/action/setup-project@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          node-version: ${{ inputs.node-version }}
+          install: false
+      - uses: app-product-foundation/agent-ci/action/run-commands@f5a01073a061ba18af1be0f36de12cf9fa05c829 # v1.3.0
+        with:
+          title: Dependency audit
+          commands: ${{ inputs.audit-commands }}
+          working-directory: ${{ inputs.working-directory }}
+          keep-going: true
