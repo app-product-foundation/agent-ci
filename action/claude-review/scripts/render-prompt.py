@@ -151,6 +151,7 @@ def render(args):
         "REPOSITORY": args.repository,
         "BASE_REF": args.base_ref,
         "HEAD_SHA": args.head_sha,
+        "PULL_REQUEST_DIR": args.pull_request_dir,
         "COMMENT_LANGUAGE": LANGUAGES[args.language],
     }
 
@@ -195,6 +196,7 @@ def main(argv=None):
     parser.add_argument("--head-sha", required=True)
     parser.add_argument("--rules-dir", required=True)
     parser.add_argument("--rules-ref", default="base")
+    parser.add_argument("--pull-request-dir", required=True)
     parser.add_argument("--product-skill", default="")
     parser.add_argument("--product-prompt", default="")
     parser.add_argument("--merge-verdict", default="false")

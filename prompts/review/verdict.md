@@ -1,8 +1,7 @@
 ## Merge verdict
 
 The comment must also give a merge verdict for head commit {{HEAD_SHA}}. To decide it, read the PR
-body, the Issue it closes (`gh pr view {{PR_NUMBER}} --json closingIssuesReferences`, then
-`gh issue view`) and the relevant files in docs/. Whatever your focus above, use HOLD for any of
+body, the Issue it closes (the `issue-*.md` files) and the relevant files in docs/. Whatever your focus above, use HOLD for any of
 these:
 
 - A verified correctness bug or exploitable vulnerability

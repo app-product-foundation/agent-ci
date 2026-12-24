@@ -1,4 +1,4 @@
-# One Claude review lane: install tools, render the prompt, run claude-code-action, post Claude's
+# One Claude review lane: install tools, prepare the pull request, render the prompt, run claude-code-action, post Claude's
 # reply as the lane's comment, and print Claude's error when it fails. Prompts and scripts are read from ${{ github.action_path }}, so they
 # are always the version this action was pinned at.
 #
@@ -58,7 +58,7 @@ inputs:
     required: false
     default: ${{ github.event.pull_request.base.ref }}
   base-sha:
-    description: "Base commit the rules are read from with rules-ref: base."
+    description: "Base commit of the diff, and of the rules with rules-ref: base."
     required: false
     default: ${{ github.event.pull_request.base.sha }}
   head-sha:
@@ -119,6 +119,27 @@ runs:
             ;;
         esac
 
+    # Claude has no command to read these with. The token stays in this step.
+    - name: Prepare the pull request
+      id: pull-request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPOSITORY: ${{ github.repository }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+      run: |
+        dir="$RUNNER_TEMP/agent-ci-pull-request"
+        python3 -I "$GITHUB_ACTION_PATH/scripts/prepare-pull-request.py" \
+          --repository "$REPOSITORY" \
+          --pr-number "$PR_NUMBER" \
+          --base-sha "$BASE_SHA" \
+          --head-sha "$HEAD_SHA" \
+          --workspace "$GITHUB_WORKSPACE" \
+          --output-dir "$dir"
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
     - name: Render the prompt
       id: render
       shell: bash
@@ -130,6 +151,7 @@ runs:
         HEAD_SHA: ${{ inputs.head-sha }}
         RULES_DIR: ${{ steps.rules.outputs.dir }}
         RULES_REF: ${{ inputs.rules-ref }}
+        PULL_REQUEST_DIR: ${{ steps.pull-request.outputs.dir }}
         PRODUCT_SKILL: ${{ inputs.product-skill }}
         PRODUCT_PROMPT: ${{ inputs.product-prompt }}
         MERGE_VERDICT: ${{ inputs.merge-verdict }}
@@ -144,6 +166,7 @@ runs:
           --head-sha "$HEAD_SHA" \
           --rules-dir "$RULES_DIR" \
           --rules-ref "$RULES_REF" \
+          --pull-request-dir "$PULL_REQUEST_DIR" \
           --product-skill "$PRODUCT_SKILL" \
           --product-prompt "$PRODUCT_PROMPT" \
           --merge-verdict "$MERGE_VERDICT" \
@@ -152,24 +175,21 @@ runs:
           --github-output "$GITHUB_OUTPUT"
         echo "Rendered prompt: $RUNNER_TEMP/claude-review-$LANE.md"
 
+    # Claude gets three file tools and nothing else. Everything it needs is in files already, and its final
+    # reply is checked and posted by the next step.
+    #
+    # --tools removes every other built-in tool, the shell above all: an allowed command such as
+    #   `gh pr view` can still print the environment, which holds the job's tokens, or contact another
+    #   host. Do not add a Bash rule back; prepare the data in a step instead.
+    # --strict-mcp-config removes MCP servers, from the checkout and from the token's Claude account.
+    # --permission-mode default, with no --allowedTools: a file tool then works only inside the checkout
+    #   and the --add-dir directories. Allowing `Read` by name would open the whole disk. The mode is set
+    #   because claude-code-action starts agent mode in auto mode, where other calls can pass; our
+    #   claude_args come after the action's flag, so this one wins.
     # --setting-sources user keeps Claude Code from loading CLAUDE.md and .claude/ settings from the
-    # checkout, which the pull request controls.
-    #
-    # Claude gets no write tools. It cannot post the comment itself: it gives the comment as its final
-    # reply, and the next step checks and posts it. A tool that posts could otherwise send any file it
-    # can read, whatever the read denies below say.
-    #
-    # --disallowedTools keeps Claude's file tools (a Read deny also applies to Grep and Glob) out of:
-    # - .git/: in agent mode claude-code-action writes github_token into the origin URL in
-    #   .git/config, so a prompt-injected pull request could ask Claude to quote it.
-    # - /proc/: the environment of Claude and the other processes in the job holds the tokens.
-    #
-    # --permission-mode default: newer claude-code-action (v1.0.289 here) starts agent mode in auto
-    # mode, where a tool call outside --allowedTools runs if a safety review passes it, so the
-    # allowlist stops being a limit. Our claude_args come after the action's flag, so this one
-    # wins. Edit, Write and NotebookEdit are also denied outright.
-    # tests/test_action.py fails if a write tool comes back, one of these denies is removed, or the
-    # permission mode changes.
+    #   checkout, which the pull request controls.
+    # --disallowedTools repeats the limits as denies, and covers .git/ inside the checkout.
+    # tests/test_action.py fails when one of these changes.
     - uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
       id: claude
       with:
@@ -181,8 +201,10 @@ runs:
           --model ${{ inputs.model }}
           --setting-sources user
           --permission-mode default
-          --allowedTools "Read,Grep,Glob,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*)"
-          --disallowedTools "Read(./.git/**),Read(//proc/**),Edit,Write,NotebookEdit"
+          --strict-mcp-config
+          --tools "Read,Grep,Glob"
+          --disallowedTools "Read(./.git/**),Read(//proc/**),Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,mcp__*"
+          --add-dir ${{ steps.pull-request.outputs.dir }}
           ${{ steps.rules.outputs.claude-args }}
         prompt: ${{ steps.render.outputs.prompt }}
 

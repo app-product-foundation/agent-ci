@@ -42,6 +42,7 @@ def run(**overrides):
         "head-sha": HEAD_SHA,
         "rules-dir": FIXTURE,
         "rules-ref": "base",
+        "pull-request-dir": "/tmp/pull-request",
         "product-skill": ".agents/skills/example-dev/SKILL.md",
         "product-prompt": ".github/claude-review.md",
         "merge-verdict": "false",
