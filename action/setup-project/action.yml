@@ -37,6 +37,7 @@ runs:
     # On CodeBuild the store path differs in each build, so a cache never hits and only costs the
     # time of its upload.
     - name: Set up pnpm, Node.js and the dependencies
+      id: pnpm
       uses: pnpm/setup@a0881977cd8ea73b1ed212236c99ca10dcc80cf4 # v3.1.1
       with:
         working-directory: ${{ inputs.working-directory }}
@@ -45,6 +46,18 @@ runs:
         install: ${{ inputs.install }}
         require-lockfile: true
         dest: ${{ runner.temp }}/setup-pnpm
+
+    # pnpm 12 puts a shim named node on PATH. Without PNPM_CONFIG_GLOBAL_SHIMS, which a process with its
+    # own environment does not inherit, the shim installs another Node.js under the home, and fails when
+    # the home is not writable. So the directory of the real binary, which holds only node, goes first.
+    - name: Put the real Node.js first on PATH
+      if: contains(steps.pnpm.outputs.runtimes, '"node"')
+      shell: bash
+      env:
+        PNPM_CONFIG_GLOBAL_SHIMS: '{"node":false}'
+      run: | # zizmor: ignore[github-env] writes the directory of the Node.js that pnpm/setup installed
+        node_binary=$(node -p process.execPath)
+        dirname "$node_binary" >> "$GITHUB_PATH"
 
     # A new entry for each commit; the tool itself decides which of its entries are still valid.
     - name: Build cache
