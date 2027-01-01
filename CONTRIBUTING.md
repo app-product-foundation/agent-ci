@@ -41,3 +41,6 @@ commits to a branch and a pull request of your own, so that the new version revi
 and SHA-256 in scripts, which Dependabot does not read. The workflow `Tool versions` fails when one is
 behind. Take the new digest from the release page, and change both. Bun follows the version that the pinned
 `claude-code-action` uses.
+
+**Review skills** (the viewpoints in `prompts/review/`) are reviewed once a month, as
+[docs/review-skills.md](docs/review-skills.md) describes. The workflow `Review skills` fails when that is due.

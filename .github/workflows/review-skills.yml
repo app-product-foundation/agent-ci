@@ -1,0 +1,27 @@
+# Reminds of the monthly review of the review skills: fails when the newest decision in docs/review-skills.md
+# is more than a month old. It runs weekly and only reports, so it needs no write permission.
+name: Review skills
+
+on:
+  schedule:
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-skills
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Monthly review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the date of the last review
+        run: python3 -I scripts/check-review-skills.py
