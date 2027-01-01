@@ -21,7 +21,8 @@ measure it.
 
 For each ref, the script takes the prompts, `prepare-pull-request.py`, `render-prompt.py` and the `claude_args` of
 `action.yml` from that ref. So a run has the prompts, the default model, the tools and the limits of the real lane. Two
-things differ: the rules are read from the head (`rules-ref: head`), and there is no product skill or product prompt. Claude runs in safe
+things differ for the small cases: the rules are read from the head (`rules-ref: head`), and there is no product skill
+or product prompt. The history cases read the rules from the base, as the lane does. Claude runs in safe
 mode, without your own instructions, plugins and hooks. A second Claude call compares the comment with the expected
 findings; it does not know which ref wrote the comment.
 
@@ -34,7 +35,8 @@ findings; it does not know which ref wrote the comment.
 
 ## Read the result
 
-- Runs differ. Compare the ranges, not one number, and use at least 3 runs. Ranges that overlap are no improvement.
+- Runs differ. Compare the ranges, not one number, and use at least 3 runs. With 3 runs, ranges that overlap
+  are no improvement. For a smaller effect use 10 runs or more, and compare the findings of each run in `--output`.
 - The small cases find a change that makes the review worse: nearly every finding in them is found today. Only the
   **history cases** show that a change finds more.
 - Findings in clean cases and "other findings" can be valid. Read them before you call them noise.
@@ -72,5 +74,5 @@ Then run the case and read the comments. A valid finding that you did not plan i
 | Cases | Runs | Found | False positives per run | Other findings per run | Wrong verdicts per run | Cost per review (USD) |
 |---|---|---|---|---|---|---|
 | 23 small cases | 3 | 98/99 | 0 | 9-11 | 0 | 0.054 |
-| `history-49` | 12 | 33/84 | - | - | 0 | about 0.5 |
-| `history-29` | 12 | 16/72 | - | - | 0 | about 0.5 |
+| `history-49` | 10 | 36/70 | - | 0-2 | 0 | 0.53 |
+| `history-29` | 10 | 12/60 | - | 1-4 | 0 | 0.53 |

@@ -33,10 +33,13 @@ class CasesTest(unittest.TestCase):
         # build_workspace fails when the commit has other files than head/ and deleted.
         for case in self.cases:
             with self.subTest(case["name"]), tempfile.TemporaryDirectory() as temporary:
-                prompt, workspace, pull_request = ev.render(case, ROOT, Path(temporary).resolve())
+                prompt, workspace, pull_request, rules = ev.render(case, ROOT, Path(temporary).resolve())
                 self.assertIn(case["title"], (pull_request / "pull-request.md").read_text())
                 self.assertFalse((workspace / "case.json").exists())
                 if "commits" in case:
+                    self.assertIn(f"checked out at\n`{rules}`", prompt)
+                    self.assertEqual(ev.git(ROOT, "show", f"{case['commits']['base']}:.github/claude-review.md"),
+                                     (rules / ".github/claude-review.md").read_text().strip())
                     continue  # a real change can contain these words
                 for text in [prompt] + [path.read_text() for path in pull_request.iterdir()]:
                     self.assertNotIn(f"cases/{case['name']}", text)
@@ -72,6 +75,7 @@ class ArgumentsTest(unittest.TestCase):
         self.assertEqual(arguments[arguments.index("--model") + 1], "sonnet")
         self.assertEqual(arguments[arguments.index("--add-dir") + 1], "/tmp/a b")
         self.assertIn("--disallowedTools", arguments)
+        self.assertEqual(ev.claude_arguments(ROOT, "sonnet", Path("/tmp/a"), Path("/tmp/r"))[-2:], ["--add-dir", "/tmp/r"])
         self.assertIn("--strict-mcp-config", arguments)
 
     def test_an_unknown_expression_is_an_error(self):
@@ -137,6 +141,7 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(self.selected("--history"), history)
         name = min(history)
         self.assertEqual(self.selected("--case", name), {name})
+        self.assertEqual(self.selected("--history", "--lane", "security"), set())
 
 
 class SummaryTest(unittest.TestCase):
