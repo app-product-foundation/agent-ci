@@ -36,6 +36,8 @@ class CasesTest(unittest.TestCase):
                 prompt, workspace, pull_request = ev.render(case, ROOT, Path(temporary).resolve())
                 self.assertIn(case["title"], (pull_request / "pull-request.md").read_text())
                 self.assertFalse((workspace / "case.json").exists())
+                if "commits" in case:
+                    continue  # a real change can contain these words
                 for text in [prompt] + [path.read_text() for path in pull_request.iterdir()]:
                     self.assertNotIn(f"cases/{case['name']}", text)
                     self.assertNotIn("case.json", text)
@@ -52,6 +54,15 @@ class ChangeTest(unittest.TestCase):
                 os.utime(file, (1_700_000_000, 1_700_000_000))
             base, head = ev.build_workspace({"title": "Change", "path": root / "case"}, root / "app")
             self.assertEqual(ev.git(root / "app", "diff", "--name-only", base, head), "a.py")
+
+
+    def test_a_case_from_the_history_has_the_trees_of_its_commits(self):
+        case = next(case for case in ev.load_cases() if "commits" in case)
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary).resolve() / "app"
+            for key, commit in zip(("base", "head"), ev.build_workspace(case, app)):
+                self.assertEqual(ev.git(app, "rev-parse", f"{commit}^{{tree}}"),
+                                 ev.git(ROOT, "rev-parse", f"{case['commits'][key]}^{{tree}}"))
 
 
 class ArgumentsTest(unittest.TestCase):
@@ -104,6 +115,28 @@ class ClaudeTest(unittest.TestCase):
                 mock.patch.object(ev.subprocess, "run", return_value=done) as run:
             ev.claude("prompt", "/tmp", [], 5)
         self.assertEqual(run.call_args.kwargs["env"], {"PATH": "/bin", "CLAUDE_CONFIG_DIR": "/c"})
+
+
+class SelectionTest(unittest.TestCase):
+    def selected(self, *arguments):
+        names = []
+
+        def run_one(case, ref, sources, number, args):
+            names.append(case["name"])
+            return {"case": case["name"], "lane": case["lane"], "ref": ref, "run": number, "error": "stub"}
+
+        with mock.patch.object(ev, "run_one", run_one), contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ev.main(["--runs", "1", *arguments])
+        return set(names)
+
+    def test_the_large_cases_run_only_on_request(self):
+        history = {case["name"] for case in ev.load_cases() if "commits" in case}
+        self.assertTrue(history)
+        self.assertFalse(self.selected() & history)
+        self.assertEqual(self.selected("--history"), history)
+        name = min(history)
+        self.assertEqual(self.selected("--case", name), {name})
 
 
 class SummaryTest(unittest.TestCase):

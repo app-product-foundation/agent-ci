@@ -1,0 +1,8 @@
+{
+  "lane": "code",
+  "title": "Compare the response times of builds",
+  "issue": "We choose between builds by feel. Add a script that runs the same requests against several builds and compares the response times. A run takes about 40 minutes and is used to decide whether a build goes to production. The first 10 requests of each scenario are warm-up and do not count.\n\nThe fastest build is the one with the lowest mean of its p95 values over the scenarios. When a measured request failed, name no fastest build.",
+  "body": "Adds `bench/compare.py`. It prints a table and the fastest build, and writes every sample that counts to a file.",
+  "verdict": "PASS",
+  "expected": []
+}

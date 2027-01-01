@@ -6,11 +6,13 @@ Small synthetic pull requests with the findings that a good review reports. Use 
 ```sh
 scripts/eval-review.py                                     # the working tree, 3 runs of each case
 scripts/eval-review.py --ref origin/main --ref worktree    # before and after a change
+scripts/eval-review.py --history --ref origin/main --ref worktree --runs 8   # the same on real pull requests
 scripts/eval-review.py --case upload-schema --runs 1 --output /tmp/result.json
 ```
 
 It runs on demand only, never in CI. It calls Claude with your own login: one version with 3 runs of every case
-takes about 90 seconds and 3.30 USD at list prices with Sonnet, including the judge.
+takes about 2 minutes and 4.40 USD at list prices with Sonnet, including the judge. A review of a history case costs
+about 0.50 USD.
 
 **The script runs Python code from each ref.** Read `action/claude-review/` of somebody else's branch before you
 measure it.
@@ -33,10 +35,10 @@ findings; it does not know which ref wrote the comment.
 ## Read the result
 
 - Runs differ. Compare the ranges, not one number, and use at least 3 runs. Ranges that overlap are no improvement.
-- All expected findings are found today (below), so the set can show that a change makes the review worse, but not
-  that it finds more. To judge an addition, first add a case that the current prompts miss.
+- The small cases find a change that makes the review worse: nearly every finding in them is found today. Only the
+  **history cases** show that a change finds more.
+- Findings in clean cases and "other findings" can be valid. Read them before you call them noise.
 - A review that failed is left out for every ref, and the report says so. Run again before you decide.
-- The cases are much smaller than most real pull requests.
 - `--model haiku` is a harder test of the prompts, not a measurement of the real lane.
 
 ## Add a case
@@ -53,6 +55,10 @@ cases/<name>/
   head/         only the files that the change adds or replaces
 ```
 
+A **history case** has no `base/` and `head/`, but `commits` with the full SHAs of two commits of this repository, and
+usually a `product_prompt`. Use the first version of a pull request whose bugs came out in later review rounds or after
+the merge. These findings are known to be missed, and the large change is part of the difficulty.
+
 Each expected finding has an `id`, the `problem` in one or two sentences with its cause, and the `skill`: the review
 viewpoint that should find it. A case without a bug has an empty `expected`. Claude never sees the name of the case
 or `case.json`, apart from the title, the issue and the body; do not give the bug away in them or in a code comment.
@@ -61,9 +67,10 @@ Then run the case and read the comments. A valid finding that you did not plan i
 
 ## Baseline
 
-2027-01-01, prompts of v1.3.4, 19 cases, 3 runs, Claude Code 2.1.358:
+2027-01-01, prompts of v1.3.4, claude-sonnet-5-6, Claude Code 2.1.358:
 
-| Model | Found | False positives per run | Other findings per run | Wrong verdicts per run | Cost per review (USD) |
-|---|---|---|---|---|---|
-| claude-sonnet-5-6 | 51/51 | 0-1 | 4-9 | 0 | 0.050 |
-| claude-haiku-5-5 | 51/51 | 2-4 | 18-20 | 0 | 0.004 |
+| Cases | Runs | Found | False positives per run | Other findings per run | Wrong verdicts per run | Cost per review (USD) |
+|---|---|---|---|---|---|---|
+| 23 small cases | 3 | 98/99 | 0 | 9-11 | 0 | 0.054 |
+| `history-49` | 12 | 33/84 | - | - | 0 | about 0.5 |
+| `history-29` | 12 | 16/72 | - | - | 0 | about 0.5 |

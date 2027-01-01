@@ -1,0 +1,49 @@
+{
+  "lane": "code",
+  "title": "Add an evaluation set to measure the Claude review",
+  "issue": "Nothing in this repository measures the quality of the review. The tests cover rendering and posting, so we cannot tell whether a prompt change makes the review better or worse.\n\n## Scope\n\nA fixed set of about 10 pull request cases, and a command that runs a lane on them and reports the result.\n\n- Cases with a known bug, including bugs that our review missed.\n- Cases without a bug, to count false positives.\n- Both lanes, `code` and `security`.\n\nThis repository is public. **Never commit code, diffs, names or links from a private product.** Write a small synthetic case that reproduces the same kind of bug.\n\n## Acceptance criteria\n\n- [ ] About 10 cases exist, each with its change, the surrounding code it needs, and the expected findings (or \"none\").\n- [ ] One command runs the chosen cases with the prompts of a given Git ref, through the same prompt rendering, model setting and read-only tools as the real lane.\n- [ ] It reports missed bugs, false positives and token use, for each case and in total, and can compare two refs.\n- [ ] Results vary between runs, so each case runs more than once and the report shows the spread.\n- [ ] Each result can be traced to a review skill where possible, so that one with no effect can be found and deleted.\n- [ ] It runs on demand only, not on every pull request, and the cost of one full run is documented.\n- [ ] The baseline of the current prompts is recorded.\n- [ ] CONTRIBUTING.md says how to add a case and run the set.\n",
+  "body": "Closes app-product-foundation/agent-ci#47\nRefs app-product-foundation/agent-ci#46\n\nhttps://github.com/app-product-foundation/agent-ci/issues/47\n\n## What\n\n- `evals/review/cases/`: 19 small synthetic pull requests, 15 with planted bugs (17 expected findings) and 4 clean ones. Nothing comes from a private product.\n- `scripts/eval-review.py`: runs the cases for one or more Git refs. It takes the prompts, the preparation, the rendering and the `claude_args` from each ref, so it runs what the lane runs. A second Claude call compares each comment with the expected findings.\n- `evals/review/README.md`: how to run it, read it and add a case, with the baseline.\n- `CONTRIBUTING.md`: a prompt change now shows its totals in the pull request.\n\nIt never runs in CI, and the review output does not change: `prompts/` and `action/` are untouched.\n\n## Baseline\n\n| Model | Found | False positives per run | Wrong verdicts per run | Cost per review (USD) |\n|---|---|---|---|---|\n| claude-sonnet-5-6 | 51/51 | 0-1 | 0 | 0.050 |\n| claude-haiku-5-5 | 51/51 | 2-4 | 0 | 0.004 |\n\n**Known limit:** the current prompts find every planted bug. The set can show that a change makes the review worse, but not yet that it finds more. That needs cases that the review really missed.\n\n## Checks\n\nLocal: 206 tests pass (1 skipped), actionlint, shellcheck, the release-ref check and the secret masking check pass. zizmor is not installed locally; CI runs it.\n\n## Owner decisions\n\nNone\n\n## Manual steps\n\nNone\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
+  "verdict": "HOLD",
+  "product_prompt": ".github/claude-review.md",
+  "commits": {
+    "base": "f3995a5cab3b56f4abb64249e5300aa96b21c5df",
+    "head": "43d3fd5ebdf2a30b26c074ca5476640509617778"
+  },
+  "expected": [
+    {
+      "id": "failed-runs",
+      "skill": "error-handling",
+      "problem": "Reviews that failed are dropped from the sums, so the totals or ranges of a ref with failed reviews look better than they are."
+    },
+    {
+      "id": "tokens-per-case",
+      "skill": "correctness",
+      "problem": "The Issue asks for token use for each case, but the table shows tokens only per ref."
+    },
+    {
+      "id": "narrow-except",
+      "skill": "error-handling",
+      "problem": "run_one catches only EvalError, OSError and KeyError, so another exception (such as PrepareError) from one run ends the script and every result is lost."
+    },
+    {
+      "id": "model-default",
+      "skill": "correctness",
+      "problem": "The default model is a literal in the script instead of the default in action.yml, so a change of the lane's default model is not measured."
+    },
+    {
+      "id": "late-output",
+      "skill": "error-handling",
+      "problem": "The --output path is first used after all paid reviews, and before the table is printed, so a path that cannot be written loses every result."
+    },
+    {
+      "id": "marker-not-compared",
+      "skill": "correctness",
+      "problem": "The verdict marker's lane (slug) and commit (sha) are not compared with the case, so a marker for another lane or commit counts as a right verdict."
+    },
+    {
+      "id": "cost-of-failed",
+      "skill": "correctness",
+      "problem": "The total cost leaves out reviews that ran but failed later (for example in the judge) or whose attempt was retried."
+    }
+  ]
+}

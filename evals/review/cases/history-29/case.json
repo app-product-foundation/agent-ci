@@ -1,0 +1,44 @@
+{
+  "lane": "code",
+  "title": "Add a shared check workflow for products",
+  "issue": "Add the shared check flow as a reusable workflow, next to `claude-review.yml`.\n\n## Flow\n\n| When | What runs |\n|---|---|\n| Every pull request | Format, lint, typecheck, tests and build in one job; secret scan; Claude review (already shared) |\n| Pull request that touches the matching paths | UI: E2E. Infrastructure: `pulumi preview`. Lockfile: dependency audit |\n| Push to the integration branch | Skip the checks only when the pushed Git tree is identical to one that already passed them; otherwise run them before the deploy |\n| Daily, when the branch changed | Full E2E |\n| Weekly | Dependency audit |\n| Before production | Every check, E2E and the audit, always |\n\n## Acceptance criteria\n\n- [ ] A product adopts it with a thin caller that owns the triggers and passes its commands, paths and optional parts (E2E, audit) as inputs. Products differ in scripts and package layout, so read several real callers before fixing the inputs.\n- [ ] The runner is chosen as in `claude-review.yml` (`runner`, `codebuild-project`), with a timeout below Lambda's 15 minutes on CodeBuild.\n- [ ] The pnpm cache is used on hosted runners only.\n- [ ] The identical-tree skip fails safe: it trusts only a successful run of the same workflow in the same repository, for the same tree and the same set of checks. If anything is missing or the lookup fails, the checks run. An option disables it for production.\n- [ ] Path detection exposes outputs, so a product can gate its own `pulumi preview` job.\n- [ ] Check names stay fixed when a job is skipped, so required checks keep working.\n- [ ] Least-privilege permissions, actions pinned by SHA, and no account IDs or product details: this repository is public.\n- [ ] Tests cover the skip rule and the path rules; the README has an \"Adopting it\" section.\n\nRefs app-product-foundation/agent-ci#27\n",
+  "body": "Closes app-product-foundation/agent-ci#28\nRefs app-product-foundation/agent-ci#27\n\nhttps://github.com/app-product-foundation/agent-ci/issues/28\n\n## What changes\n\n- New reusable workflow `checks.yml`, next to `claude-review.yml`. A product calls it with its commands, paths and optional parts, and keeps its triggers and deploy steps.\n- Jobs with fixed names: `Plan`, `Checks` (format, lint, typecheck, tests and build in one job), `Build` (only when the build does not fit in `Checks`), `Secret scan`, `E2E`, `Dependency audit`.\n- `Plan` decides what runs:\n  - **Path lists** gate E2E and the audit, and set the outputs `infra` and `product` for the caller's own jobs.\n  - **Identical tree:** a push skips a check only when a successful run of the same workflow file in this repository passed the same check, with the same settings, on the same Git tree. Anything missing or unreadable runs the check.\n  - `run-all: true` turns every skip rule off, for production.\n- Runner choice as in `claude-review.yml`. On CodeBuild every timeout is at most 13 minutes, `HOME` is writable, and E2E gets a Chromium built for Amazon Linux. The pnpm cache is used on hosted runners only.\n- README \"Shared checks\" with \"Adopting it\", ADR 0005, and `CHANGELOG.md` for 1.3.0. The review itself does not change.\n\n## How pushes behave\n\n- A tree that no trusted run tested runs every configured check, as the Issue asks.\n- On an identical tree, a check that the pull request left out by its path list stays out, but only when the previous push of the branch passed too. Otherwise a push without UI changes could deploy the UI that failed E2E one push earlier.\n- The secret scan always runs. It covers the Git history, which an identical tree does not prove.\n\n## Checks\n\n- Unit tests for the path rules, the skip rule (each untrusted case separately), the command runner, and the contract between `checks.yml` and `Plan`.\n- `dogfood-checks.yml` runs the workflow on a small product in `tests/fixtures/checks-product`, including E2E and the audit, and a later job that stands for a deploy.\n- CodeBuild is not exercised here, because this repository has no CodeBuild project. The pilot has to confirm it.\n\n## Owner decisions\n\n- Accept the remaining risk of the reuse rule: a person with write access who edits the workflow on another branch, and also keeps the honest pull request run from existing, could forge a passed result (ADR 0005, \"Remaining risk\"). `run-all: true` on pushes avoids it, at the cost of running every check again.\n- Merge this PR, and publish the release tag that products pin (`v1.3.0`).\n\n## Manual steps\n\n- After the merge, tag the merge commit and create the release (README \"Versioning\").\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
+  "verdict": "ANY",
+  "product_prompt": ".github/claude-review.md",
+  "commits": {
+    "base": "22feac2bc4b7b0e227e22079507481b5e21bef26",
+    "head": "b336d86176120f9194a8df013bc1cc33bdd3f7b4"
+  },
+  "expected": [
+    {
+      "id": "secret-scan-reuse",
+      "skill": "correctness",
+      "problem": "The secret scan checks the Git history, but it is skipped (reused) when the tree is identical, so a secret that was added and reverted in between is never scanned."
+    },
+    {
+      "id": "run-limit",
+      "skill": "correctness",
+      "problem": "Only the newest 20 successful runs of a commit are searched, and runs that only skipped count too, so the run that really passed falls out of reach and the full E2E runs again on an unchanged branch."
+    },
+    {
+      "id": "artifact-on-reuse",
+      "skill": "correctness",
+      "problem": "When Checks is skipped through reuse (or a path rule), that run uploads no artifact (check-files), so a deploy job that downloads it finds nothing; this is not documented."
+    },
+    {
+      "id": "trailing-comment",
+      "skill": "correctness",
+      "problem": "A pattern with a trailing comment, such as `apps/web/** # UI`, is kept as it is and matches nothing, so its check is silently skipped."
+    },
+    {
+      "id": "artifact-root",
+      "skill": "correctness",
+      "problem": "It is not stated that the artifact paths are relative to the repository root and not to working-directory, so the upload silently finds nothing."
+    },
+    {
+      "id": "bracket-pattern",
+      "skill": "correctness",
+      "problem": "`[` in a path pattern is matched literally, unlike in GitHub's path filters, so a pattern like `**/*.[jt]sx` never matches and its check is silently skipped."
+    }
+  ]
+}

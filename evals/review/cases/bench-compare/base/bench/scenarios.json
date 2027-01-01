@@ -1,0 +1,4 @@
+[
+  { "name": "search", "path": "/search?q=lamp" },
+  { "name": "quote", "path": "/quotes", "body": { "sku": "A-1", "count": 3 } }
+]

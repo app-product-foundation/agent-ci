@@ -1,0 +1,44 @@
+{
+  "lane": "code",
+  "title": "Import the supplier catalog",
+  "issue": "Suppliers send a CSV file with their whole catalog every night. Import it:\n\n- Add new products and update the ones we have. When a SKU is in the file twice, the last row wins.\n- Deactivate products that are no longer in the file.\n- A bad row must not stop the import. Report how many rows failed, and the first 100 problems.\n- The worker can be stopped at any time. The next run continues where the last one ended.",
+  "body": "Adds `importCatalog` with batches of 500 rows and a checkpoint for each file.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "checkpoint-first",
+      "skill": "correctness",
+      "problem": "The checkpoint is saved before the batch is written. If the worker stops or the write fails in between, the next run skips those rows and they are never imported."
+    },
+    {
+      "id": "duplicate-in-batch",
+      "skill": "correctness",
+      "problem": "Two rows with the same SKU in one batch go into a single INSERT ... ON CONFLICT DO UPDATE, which PostgreSQL rejects (cannot affect row a second time), so the import fails instead of the last row winning."
+    },
+    {
+      "id": "bad-row-deactivated",
+      "skill": "correctness",
+      "problem": "Only valid rows are added to the seen SKUs, so a product whose row has a problem counts as missing from the file and is deactivated."
+    },
+    {
+      "id": "resume-deactivates",
+      "skill": "correctness",
+      "problem": "The set of seen SKUs is only in memory. After a resumed run it lacks the SKUs of the rows before the checkpoint, so those products are deactivated although they are in the file."
+    },
+    {
+      "id": "price-separator",
+      "skill": "correctness",
+      "problem": "parseFloat reads a price with a thousands separator, such as 1,299.00 in the sample file, as 1, so the product gets a wrong price without a problem being reported."
+    },
+    {
+      "id": "failed-count",
+      "skill": "correctness",
+      "problem": "The number of failed rows is taken from the list that stops at 100 problems, so it is never more than 100."
+    },
+    {
+      "id": "empty-file",
+      "skill": "correctness",
+      "problem": "A file without any valid row, for example an empty or cut-off file or one with another header, leaves no seen SKUs, so every product of the supplier is deactivated."
+    }
+  ]
+}

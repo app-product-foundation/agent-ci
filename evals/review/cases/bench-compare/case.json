@@ -1,0 +1,34 @@
+{
+  "lane": "code",
+  "title": "Compare the response times of builds",
+  "issue": "We choose between builds by feel. Add a script that runs the same requests against several builds and compares the response times. A run takes about 40 minutes and is used to decide whether a build goes to production. The first 10 requests of each scenario are warm-up and do not count.\n\nThe fastest build is the one with the lowest mean of its p95 values over the scenarios. When a measured request failed, name no fastest build.",
+  "body": "Adds `bench/compare.py`. It prints a table and the fastest build, and writes every sample that counts to a file.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "failures-hidden",
+      "skill": "error-handling",
+      "problem": "Failed requests are dropped from the times and not reported, so a build whose slow requests time out looks faster and can be named the fastest."
+    },
+    {
+      "id": "narrow-except",
+      "skill": "error-handling",
+      "problem": "measure catches only URLError. Another error, such as a read timeout (TimeoutError), a dropped connection or an incomplete read, is raised by future.result() and ends the whole run, and all samples are lost."
+    },
+    {
+      "id": "late-output",
+      "skill": "error-handling",
+      "problem": "The output path is first used after the 40-minute run, and before the table is printed. If it cannot be written, every result is lost."
+    },
+    {
+      "id": "build-not-compared",
+      "skill": "correctness",
+      "problem": "The build that answered is only checked for None and never compared with target.build, so samples of another build count, although the script says it notices a deploy during the run."
+    },
+    {
+      "id": "warm-up-order",
+      "skill": "correctness",
+      "problem": "The warm-up is removed from the samples in completion order (as_completed), not by request number. So the slow first requests stay in the result and fast ones are dropped."
+    }
+  ]
+}
