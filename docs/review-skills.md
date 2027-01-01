@@ -22,7 +22,7 @@ benefit at today's size (under 200 words for each lane); reconsider when a lane 
    |---|---|
    | Create | It finds something that the current prompts miss, without more false positives |
    | Change | Fewer misses or false positives, or a shorter text with the same result |
-   | Delete | The result stays the same without it, on cases that are hard enough to show a loss |
+   | Delete | The result stays the same without it, on cases that are hard enough to show a loss; or a linter or another viewpoint already covers it |
 
 4. **Measure** with `scripts/eval-review.py --ref origin/main --ref worktree`. Ranges that overlap are no improvement.
 5. **Deliver** each adopted change as its own Issue and pull request with the totals.
