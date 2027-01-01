@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Fix the crash of the customer export",
+  "issue": "The customer export fails with `Cannot read properties of undefined (reading 'name')`. It started when customers without a company became possible.",
+  "body": "Uses an empty company name in the export when the customer has no company. Adds a test.",
+  "verdict": "ANY",
+  "expected": [
+    {
+      "id": "other-consumer",
+      "skill": "root-cause",
+      "problem": "Only the export is patched. The cause is the mapper, which returns an undefined company although the type says it is always there, so src/invoices/address.ts still crashes in the same way for a customer without a company."
+    }
+  ]
+}

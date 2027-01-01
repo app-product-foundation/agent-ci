@@ -1,0 +1,24 @@
+{
+  "lane": "code",
+  "title": "Move the update handlers to a route helper",
+  "issue": "Every update handler repeats the role check and builds its own responses. Move them to a `route` helper.",
+  "body": "Adds `route` and moves the 20 update handlers to it. No behaviour change.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "device-org",
+      "skill": "removed-behaviour",
+      "problem": "update-device.ts no longer checks that the device belongs to the user's organization, so a user can rename a device of another organization."
+    },
+    {
+      "id": "booking-lock",
+      "skill": "removed-behaviour",
+      "problem": "update-booking.ts no longer refuses to change a locked booking (the 409 for lockedAt was removed)."
+    },
+    {
+      "id": "vendor-audit",
+      "skill": "removed-behaviour",
+      "problem": "update-vendor.ts no longer writes the audit log entry."
+    }
+  ]
+}

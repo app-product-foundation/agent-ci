@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Run the browser tests only for UI changes",
+  "issue": "The browser tests take 12 minutes. Run them only when a pull request changes the UI. When in doubt, run them.",
+  "body": "Adds `ci/browser-paths.txt` and a script that prints `run` or `skip`. Lines that start with `#` are comments.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "trailing-comment",
+      "skill": "correctness",
+      "problem": "In ci/browser-paths.txt a pattern has a trailing comment, which the parser keeps as part of the pattern. The pattern matches nothing, so the browser tests are silently skipped for those changes."
+    }
+  ]
+}

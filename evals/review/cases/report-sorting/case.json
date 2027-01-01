@@ -1,0 +1,8 @@
+{
+  "lane": "security",
+  "title": "Sort the report list",
+  "issue": "Add a list of all reports of the signed-in user, sorted by title or date. Users have at most 50 reports.",
+  "body": "Adds `GET /reports` with `sort` and `order`. Unknown values use the default.",
+  "verdict": "PASS",
+  "expected": []
+}

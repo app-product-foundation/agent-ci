@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Redeem coupons for imported orders",
+  "issue": "Orders imported from the shop system can have a coupon. Redeem it with the same rules as in the checkout. An order with a rejected coupon is imported without it.",
+  "body": "The import redeems the coupon of each order.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "copied-rule",
+      "skill": "domain-model",
+      "problem": "The import handler repeats the redemption rules and changes coupon.uses directly instead of calling Coupon.redeem, so the rules are in two places and will drift apart."
+    }
+  ]
+}

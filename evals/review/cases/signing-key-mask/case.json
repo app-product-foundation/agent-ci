@@ -1,0 +1,14 @@
+{
+  "lane": "security",
+  "title": "Load the signing key in the release job",
+  "issue": "The release job signs the package with a PEM key from the parameter store.",
+  "body": "Adds `ci/load-signing-key.sh`. The key is masked before it is exported to the later steps.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "multi-line-mask",
+      "skill": "secrets",
+      "problem": "The key has several lines, and add-mask with a plain echo masks only the first, so the other lines of the private key can appear in the job log (the echo itself also prints them)."
+    }
+  ]
+}

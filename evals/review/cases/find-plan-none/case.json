@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Return None for an unknown plan",
+  "issue": "The pricing page shows a 500 when the link has an old plan code. Show the plan list instead.",
+  "body": "`find_plan` returns `None` for an unknown code, and the pricing page redirects to the list.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "renewal-crash",
+      "skill": "callers",
+      "problem": "The unchanged renewal job relies on find_plan raising UnknownPlan. It now gets None and fails with an AttributeError on plan.price_cents, which stops the whole renewal run instead of skipping one account."
+    }
+  ]
+}

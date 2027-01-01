@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Stop sending the welcome mail twice",
+  "issue": "Some new customers get the welcome mail two or three times.",
+  "body": "Remembers who got the welcome mail and does not send it again.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "memory-only",
+      "skill": "root-cause",
+      "problem": "The fix only remembers addresses in the memory of one process. The app runs as several instances and the provider delivers the same event again, so another instance, or the same one after a restart, still sends the mail twice. The cause, the event being handled more than once, is not fixed."
+    }
+  ]
+}

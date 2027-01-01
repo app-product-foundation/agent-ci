@@ -617,6 +617,9 @@ downloads is behind, because Dependabot does not see those versions.
 [`dogfood-checks.yml`](.github/workflows/dogfood-checks.yml) runs the shared checks on the small product in
 `tests/fixtures/checks-product`.
 
+[`evals/review/`](evals/review/README.md) measures the Claude review on example pull requests. It runs on demand
+and uses your own Claude login.
+
 How to propose a change and take in updates: [CONTRIBUTING.md](CONTRIBUTING.md). Decisions are recorded in
 [`docs/adr/`](docs/adr/).
 

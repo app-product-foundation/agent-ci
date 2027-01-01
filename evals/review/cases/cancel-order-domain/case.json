@@ -1,0 +1,8 @@
+{
+  "lane": "code",
+  "title": "Move the cancellation rules into the order",
+  "issue": "The rules for cancelling an order live in `cancelOrder`. Move them into the domain so that the coming admin screen uses the same rules.",
+  "body": "Moves the checks into `assertCancellable` in `order.ts`. `cancelOrder` calls it. No behaviour change.",
+  "verdict": "PASS",
+  "expected": []
+}

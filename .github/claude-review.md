@@ -23,3 +23,7 @@ directory outside the checkout, the rules and the prepared pull request, or loos
 
 `tests/fixtures/` and `tests/snapshots/` are test data; review them only for consistency with the
 prompts.
+
+`evals/review/cases/` holds small examples with **planted bugs**. Do not report the bugs in them. Report a case whose
+`case.json` does not describe its change, that gives its bug away to the reviewer, or that contains anything from a
+private product.

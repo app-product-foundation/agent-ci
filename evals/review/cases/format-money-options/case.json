@@ -1,0 +1,8 @@
+{
+  "lane": "code",
+  "title": "Take named options in formatMoney",
+  "issue": "`formatMoney(cents, currency, locale)` takes two strings that are easy to swap. Use named options.",
+  "body": "`formatMoney` takes `{ currency, locale }`. Every caller is updated.",
+  "verdict": "PASS",
+  "expected": []
+}

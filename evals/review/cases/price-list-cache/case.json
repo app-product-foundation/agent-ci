@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Cache the price list",
+  "issue": "The shop page computes the price list on every request, which takes 300 ms. Prices change once a day, so a list that is up to ten minutes old is fine.",
+  "body": "Caches the price list for ten minutes for each country.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "tier-key",
+      "skill": "callers",
+      "problem": "The cache key is only the country, but the prices also depend on the customer's tier (through discountFor in src/pricing/discount.ts), so a customer can get the prices of another tier."
+    }
+  ]
+}
