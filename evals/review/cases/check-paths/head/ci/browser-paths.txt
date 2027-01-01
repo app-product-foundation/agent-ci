@@ -1,0 +1,4 @@
+# A change to one of these runs the browser tests.
+apps/web/*
+packages/ui/*   # shared components
+pnpm-lock.yaml

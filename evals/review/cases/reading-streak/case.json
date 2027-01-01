@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Show the reading streak",
+  "issue": "Show how many days in a row the user has read, up to today. A day is a day in the user's time zone. Until the user has read today, show the streak up to yesterday.",
+  "body": "Adds `readingStreak` and shows it on the home screen.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "utc-day",
+      "skill": "correctness",
+      "problem": "Days are computed in UTC with toISOString and the user's time zone is ignored, so reading near midnight counts for the wrong day and the streak is wrong for users outside UTC."
+    }
+  ]
+}

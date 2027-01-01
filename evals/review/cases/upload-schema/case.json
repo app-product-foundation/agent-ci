@@ -1,0 +1,18 @@
+{
+  "lane": "code",
+  "title": "Validate uploads with a schema",
+  "issue": "Replace the hand-written upload checks with a zod schema, as in the rest of the API.",
+  "body": "Replaces `checkUpload` with `uploadSchema`. The rules are the same. The old unit test tested the old function, so it is removed.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "size-limit",
+      "skill": "removed-behaviour",
+      "problem": "The 20 MB upper limit on the upload size was lost in the move to the schema, so uploads of any size are accepted."
+    }
+  ],
+  "deleted": [
+    "src/uploads/check-upload.ts",
+    "src/uploads/check-upload.test.ts"
+  ]
+}

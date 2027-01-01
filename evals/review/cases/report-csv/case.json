@@ -1,0 +1,14 @@
+{
+  "lane": "security",
+  "title": "Download a report as CSV",
+  "issue": "Users want to open their reports in a spreadsheet. Add a CSV download to the report page.",
+  "body": "Adds `GET /reports/:id/csv`. It needs a signed-in user, like the other report routes.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "csv-idor",
+      "skill": "authorization",
+      "problem": "The CSV route loads the report with findById, without the owner, so any signed-in user can download another user's report by its id."
+    }
+  ]
+}

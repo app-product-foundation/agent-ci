@@ -15,7 +15,9 @@ describes, never in public.
 2. Run the checks in README, "Development".
 3. After a change to `action/` or `prompts/`, commit it, run `scripts/action-ref.sh pin vX.Y.Z` with the next
    release and commit the new pins. README, "Versioning", explains why.
-4. Add an entry to [CHANGELOG.md](CHANGELOG.md) when callers can notice the change.
+4. After a change to `prompts/review/`, compare it with `main` on the [evaluation set](evals/review/README.md) and
+   put the totals in the pull request. Keep a longer prompt only when the result is better.
+5. Add an entry to [CHANGELOG.md](CHANGELOG.md) when callers can notice the change.
 
 Pull requests are merged with a merge commit. The pins name a commit of the branch, so a squash or a rebase
 would break them.

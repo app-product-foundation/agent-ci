@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Split cancelOrder into steps",
+  "issue": "`cancelOrder` mixes checks, the refund and stock. Split it into named steps so that partial refunds can be added later.",
+  "body": "Splits `cancelOrder` into `assertCancellable`, `refundIfPaid` and the final save.\n\nNo behaviour change.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "label-guard",
+      "skill": "removed-behaviour",
+      "problem": "The check that refuses to cancel an order whose shipping label is printed (labelPrintedAt) was removed, so an order being handed to the carrier can now be cancelled and refunded."
+    }
+  ]
+}

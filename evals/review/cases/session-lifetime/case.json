@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Return the session lifetime in milliseconds",
+  "issue": "`sessionLifetime` returns seconds, so the session store multiplies by 1000 in several places. Return milliseconds.",
+  "body": "`sessionLifetime` now returns milliseconds, and the session store no longer converts.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "cookie-max-age",
+      "skill": "callers",
+      "problem": "The unchanged caller in src/web/cookie.ts still uses the result as seconds for the cookie's Max-Age, so the cookie now lives 1000 times too long."
+    }
+  ]
+}

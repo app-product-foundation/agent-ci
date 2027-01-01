@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Let customers pause a subscription",
+  "issue": "Customers ask to pause a subscription for some weeks. While it is paused they have no access and pay nothing. They can resume at any time.",
+  "body": "Adds the status `paused`, `pause` and `resume`, and the label in the account page. Access needs `active`, so a paused subscription has none.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "still-charged",
+      "skill": "callers",
+      "problem": "The unchanged renewal job src/jobs/renew.ts skips only cancelled subscriptions, so a paused subscription is still charged."
+    }
+  ]
+}

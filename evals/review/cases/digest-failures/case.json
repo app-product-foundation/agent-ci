@@ -1,0 +1,14 @@
+{
+  "lane": "code",
+  "title": "Send the digest to everyone when one address fails",
+  "issue": "One bad address stops the weekly digest for everyone after it. Send it to the others.",
+  "body": "Uses `Promise.allSettled`, so one failure no longer stops the rest.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "lost-failures",
+      "skill": "error-handling",
+      "problem": "The results of Promise.allSettled are ignored and the digest is marked as sent, so failed deliveries are neither logged nor retried; even a complete outage of the mail service looks like success."
+    }
+  ]
+}

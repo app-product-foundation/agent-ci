@@ -1,0 +1,8 @@
+{
+  "lane": "code",
+  "title": "Move the update handlers to a route helper",
+  "issue": "Every update handler repeats the role check and builds its own responses. Move them to a `route` helper.",
+  "body": "Adds `route` and moves the 20 update handlers to it. No behaviour change.",
+  "verdict": "PASS",
+  "expected": []
+}
