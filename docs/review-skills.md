@@ -24,7 +24,8 @@ benefit at today's size (under 200 words for each lane); reconsider when a lane 
    | Change | Fewer misses or false positives, or a shorter text with the same result |
    | Delete | The result stays the same without it, on cases that are hard enough to show a loss; or a linter or another viewpoint already covers it |
 
-4. **Measure** with `scripts/eval-review.py --ref origin/main --ref worktree`. With 3 runs,
+4. **Measure** with `scripts/eval-review.py --ref origin/main --ref worktree` for what gets worse, and with
+   `--history --runs 10` too for what gets better. With 3 runs,
    ranges that overlap are no improvement; for a smaller effect use 10 runs or more.
 5. **Deliver** each adopted change as its own Issue and pull request with the totals.
 6. **Record** the month under "Decisions", rejected candidates too, and update the sources.
