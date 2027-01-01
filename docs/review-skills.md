@@ -20,7 +20,7 @@ benefit at today's size (under 200 words for each lane); reconsider when a lane 
 
    | Action | Condition, measured on the evaluation set |
    |---|---|
-   | Create | It finds something that the current prompts miss, without more false positives |
+   | Create | It finds something that the current prompts miss. More minor findings in clean cases are acceptable only when the verdicts stay PASS and the decision says so |
    | Change | Fewer misses or false positives, or a shorter text with the same result |
    | Delete | The result stays the same without it, on cases that are hard enough to show a loss; or a linter or another viewpoint already covers it |
 
