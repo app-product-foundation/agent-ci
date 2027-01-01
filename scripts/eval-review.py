@@ -36,7 +36,7 @@ PR_NUMBER = "12"
 ISSUE_NUMBER = 11
 LANES = ("code", "security")
 VERDICTS = ("PASS", "HOLD", "ANY")
-VERDICT = re.compile(r"<!-- claude-review slug=\S+ sha=[0-9a-f]{40} verdict=(PASS|HOLD) -->")
+VERDICT = re.compile(r"<!-- claude-review slug=(\S+) sha=([0-9a-f]{40}) verdict=(PASS|HOLD) -->")
 # The session that starts this script must not change the model's behaviour, for example CLAUDE_EFFORT.
 KEPT_ENVIRONMENT = ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 JUDGE_SCHEMA = {
@@ -291,14 +291,21 @@ def run_one(case, ref, sources, number, args):
                 output_tokens=usage.get("output_tokens", 0),
                 cost=result.get("total_cost_usd", 0),
                 models=sorted(result.get("modelUsage") or {}))
-            verdicts = VERDICT.findall(comment)
-            record["verdict"] = verdicts[0] if len(verdicts) == 1 else None
+            record["verdict"] = read_verdict(comment, case["lane"], git(workspace, "rev-parse", "HEAD"))
             empty = directory / "judge"
             empty.mkdir()
             record["matched"], record["other"], record["judge_cost"] = judge(case, comment, empty, args)
     except Exception as error:  # the ref's own scripts can fail in any way; keep the other results
         record["error"] = f"{type(error).__name__}: {error}"
     return record
+
+
+def read_verdict(comment, lane, head):
+    """The verdict, when the comment has exactly one marker and it is for this lane and commit."""
+    markers = VERDICT.findall(comment)
+    if len(markers) != 1 or markers[0][:2] != (lane, head):
+        return None
+    return markers[0][2]
 
 
 def right_verdict(case, record):
@@ -384,7 +391,7 @@ def summarize(cases, refs, records):
             f"{sum(r['cost'] for r in runs) / len(runs):.3f}",
         ]) + " |")
     models = sorted({model for record in done for model in record["models"]})
-    total = sum(r["cost"] + r["judge_cost"] for r in done)
+    total = sum(r.get("cost", 0) + r.get("judge_cost", 0) for r in records)
     lines += ["", f"Models: {', '.join(models) or 'none'}. Cost with the judge: {total:.2f} USD at list prices."]
     if failed:
         lines += ["", f"**Incomplete: {len(failed)} reviews failed.** They are left out for every ref, and the ranges use "

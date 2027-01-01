@@ -78,6 +78,14 @@ class RunTest(unittest.TestCase):
             record = ev.run_one({"name": "a", "lane": "code"}, "main", ROOT, 1, None)
         self.assertEqual(record["error"], "TypeError: bad")
 
+    def test_a_verdict_counts_only_for_its_lane_and_commit(self):
+        def marker(lane, sha):
+            return f"<!-- claude-review slug={lane} sha={sha} verdict=PASS -->"
+        head, other = "a" * 40, "b" * 40
+        self.assertEqual(ev.read_verdict(marker("code", head), "code", head), "PASS")
+        for comment in (marker("security", head), marker("code", other), marker("code", head) * 2, ""):
+            self.assertIsNone(ev.read_verdict(comment, "code", head))
+
     def test_an_output_that_cannot_be_written_stops_before_the_first_review(self):
         with tempfile.TemporaryDirectory() as temporary, mock.patch.object(ev, "run_one") as run, \
                 contextlib.redirect_stderr(io.StringIO()):
