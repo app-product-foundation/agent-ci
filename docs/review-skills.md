@@ -65,5 +65,19 @@ both lane files to a few lines (184 to 46 words for `code`, 198 to 38 for `secur
 | Coverage: say what could not be checked (getsentry, obra) | create | rejected | No measured effect |
 | Shorten both lane files | change, delete | rejected for now | It saves about 2% of the cost, and the cases are too easy to prove that nothing is lost. The one miss, on the multi-line secret mask, may mean that the detailed text helps |
 
-No prompt changes this month. The set must get harder first: #50. Bugs that our review missed in the
-products were not collected this time; that Issue does it.
+The set had to get harder first (#50). With harder cases and two real pull requests of this repository, a fifth
+candidate was measured on the same day, claude-sonnet-5-6:
+
+| Cases | Runs | Current: found | One pass: found |
+|---|---|---|---|
+| `history-49`, from which the idea came | 12 | 33/84 | 69/84 |
+| `history-29`, not used to write the text | 12 | 16/72 | 20/72, no clear difference |
+| 23 small cases | 3 | 98/99 | 99/99 |
+
+| Candidate | Action | Decision | Reason |
+|---|---|---|---|
+| One pass: report everything at once, and go through every function again (own missed bugs, #49) | create, in the contract | **adopted**, #53 | Finds twice as many known bugs on `history-49`. It costs 5 to 15% more, and adds 2-3 minor findings per run in the 5 clean small cases (0 before); their verdicts stay PASS |
+| Removed behaviour, callers, root cause, coverage | create | still rejected | 29/56 on `history-49` in 8 runs, against 30/56 |
+
+To watch next month: whether the minor findings are noise in real pull requests. Bugs that our review missed in private
+products were not collected yet.
