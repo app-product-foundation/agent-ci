@@ -408,6 +408,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     refs = list(dict.fromkeys(args.ref or [WORKTREE]))
     try:
+        if args.output:  # before the first review, which costs quota
+            try:
+                Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+                with open(args.output, "a", encoding="utf-8"):
+                    pass
+            except OSError as error:
+                raise EvalError(f"cannot write {args.output}: {error.strerror}") from None
         cases = [case for case in load_cases() if not args.lane or case["lane"] == args.lane]
         unknown = set(args.case or []) - {case["name"] for case in cases}
         if unknown:
@@ -429,9 +436,9 @@ def main(argv=None):
         print(f"error: {error}", file=sys.stderr)
         return 2
     records.sort(key=lambda r: (r["case"], refs.index(r["ref"]), r["run"]))
+    print(summarize(cases, refs, records))
     if args.output:
         Path(args.output).write_text(json.dumps(records, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(summarize(cases, refs, records))
     return 1 if any("error" in record for record in records) else 0
 
 

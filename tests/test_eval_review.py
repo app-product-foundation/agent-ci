@@ -1,5 +1,7 @@
 """Tests for scripts/eval-review.py and its cases. Claude is never called."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import tempfile
@@ -75,6 +77,12 @@ class RunTest(unittest.TestCase):
         with mock.patch.object(ev, "render", side_effect=TypeError("bad")):
             record = ev.run_one({"name": "a", "lane": "code"}, "main", ROOT, 1, None)
         self.assertEqual(record["error"], "TypeError: bad")
+
+    def test_an_output_that_cannot_be_written_stops_before_the_first_review(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(ev, "run_one") as run, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ev.main(["--output", temporary]), 2)
+        run.assert_not_called()
 
     def test_the_default_model_is_the_one_of_the_lane(self):
         self.assertEqual(ev.default_model(ROOT), "sonnet")
