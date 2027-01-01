@@ -126,6 +126,15 @@ def export(ref, directory):
     return directory
 
 
+def default_model(sources):
+    """The model of the lane in this version, so that a changed default is measured too."""
+    text = (sources / "action/claude-review/action.yml").read_text(encoding="utf-8")
+    match = re.search(r"^  model:\n(?:    .*\n)*?    default: *[\"']?([^\s\"']+)", text, re.M)
+    if not match:
+        raise EvalError("action.yml has no default for the model input")
+    return match.group(1)
+
+
 def claude_arguments(sources, model, pull_request_dir):
     """The lane's own claude_args, so that the evaluation has the same tools and limits."""
     text = (sources / "action/claude-review/action.yml").read_text(encoding="utf-8")
@@ -270,7 +279,8 @@ def run_one(case, ref, sources, number, args):
             directory = Path(temporary).resolve()
             prompt, workspace, pull_request = render(case, sources, directory)
             started = time.monotonic()
-            result = claude(prompt, workspace, claude_arguments(sources, args.model, pull_request), args.timeout)
+            result = claude(prompt, workspace, claude_arguments(
+                sources, args.model or default_model(sources), pull_request), args.timeout)
             record["seconds"] = round(time.monotonic() - started)
             comment = result.get("result") or ""
             usage = result["usage"]
@@ -286,7 +296,7 @@ def run_one(case, ref, sources, number, args):
             empty = directory / "judge"
             empty.mkdir()
             record["matched"], record["other"], record["judge_cost"] = judge(case, comment, empty, args)
-    except (EvalError, OSError, KeyError) as error:
+    except Exception as error:  # the ref's own scripts can fail in any way; keep the other results
         record["error"] = f"{type(error).__name__}: {error}"
     return record
 
@@ -297,17 +307,30 @@ def right_verdict(case, record):
 
 
 def spread(values):
+    if not values:
+        return "incomplete"
     return f"{values[0]}" if min(values) == max(values) else f"{min(values)}-{max(values)}"
 
 
+def mean(runs, key):
+    return f"{sum(r[key] for r in runs) // len(runs):,}"
+
+
 def summarize(cases, refs, records):
-    """Markdown tables: one row for each case, each review skill and each ref."""
-    done = [record for record in records if "error" not in record]
+    """Markdown tables: one row for each case, each review skill and each ref.
+
+    A review that failed for one ref is left out for every ref, or the failing ref would look better. The ranges
+    use only the runs in which every case is left.
+    """
+    failed = [record for record in records if "error" in record]
+    left_out = {(record["case"], record["run"]) for record in failed}
+    done = [record for record in records if (record["case"], record["run"]) not in left_out]
+    complete = sorted({record["run"] for record in records} - {run for _, run in left_out})
 
     def of(ref, **match):
         return [r for r in done if r["ref"] == ref and all(r[key] == value for key, value in match.items())]
 
-    lines = ["| Case | Lane | " + " | ".join(f"{ref}: found, other, verdict ok" for ref in refs) + " |",
+    lines = ["| Case | Lane | " + " | ".join(f"{ref}: found, other, verdict ok, tokens in/out" for ref in refs) + " |",
              "|---|---|" + "---|" * len(refs)]
     for case in cases:
         cells = []
@@ -319,7 +342,7 @@ def summarize(cases, refs, records):
             found = sum(len(r["matched"]) for r in runs)
             wanted = len(case["expected"]) * len(runs)
             cells.append(f"{f'{found}/{wanted}' if wanted else 'clean'}, {sum(len(r['other']) for r in runs)}, "
-                         f"{sum(right_verdict(case, r) for r in runs)}/{len(runs)}")
+                         f"{sum(right_verdict(case, r) for r in runs)}/{len(runs)}, {mean(runs, 'input_tokens')}/{mean(runs, 'output_tokens')}")
         lines.append(f"| {case['name']} | {case['lane']} | " + " | ".join(cells) + " |")
 
     skills = {}
@@ -344,7 +367,7 @@ def summarize(cases, refs, records):
         runs = of(ref)
         if not runs:
             continue
-        sets = [of(ref, run=number) for number in sorted({r["run"] for r in runs})]
+        sets = [of(ref, run=number) for number in complete]
 
         def wanted(r):
             return len(by_name[r["case"]]["expected"])
@@ -356,16 +379,16 @@ def summarize(cases, refs, records):
             spread([sum(len(r["other"]) for r in one if not wanted(r)) for one in sets]),
             spread([sum(len(r["other"]) for r in one if wanted(r)) for one in sets]),
             spread([sum(not right_verdict(by_name[r["case"]], r) for r in one) for one in sets]),
-            f"{sum(r['input_tokens'] for r in runs) // len(runs):,}",
-            f"{sum(r['output_tokens'] for r in runs) // len(runs):,}",
+            mean(runs, "input_tokens"),
+            mean(runs, "output_tokens"),
             f"{sum(r['cost'] for r in runs) / len(runs):.3f}",
         ]) + " |")
     models = sorted({model for record in done for model in record["models"]})
     total = sum(r["cost"] + r["judge_cost"] for r in done)
     lines += ["", f"Models: {', '.join(models) or 'none'}. Cost with the judge: {total:.2f} USD at list prices."]
-    failed = [record for record in records if "error" in record]
     if failed:
-        lines += ["", f"**{len(failed)} runs failed and are not counted:**", ""]
+        lines += ["", f"**Incomplete: {len(failed)} reviews failed.** They are left out for every ref, and the ranges use "
+                  f"{len(complete)} complete runs.", ""]
         lines += [f"- {r['case']}, {r['ref']}, run {r['run']}: {r['error']}" for r in failed]
     return "\n".join(lines)
 
@@ -378,7 +401,7 @@ def main(argv=None):
     parser.add_argument("--lane", choices=LANES)
     parser.add_argument("--runs", type=int, default=3, help="runs of each case for each ref (default 3)")
     parser.add_argument("--jobs", type=int, default=12, help="reviews at the same time (default 12)")
-    parser.add_argument("--model", default="sonnet")
+    parser.add_argument("--model", help="default: the model input of action.yml in each ref")
     parser.add_argument("--judge-model", default="sonnet")
     parser.add_argument("--timeout", type=int, default=900, help="seconds for one Claude call")
     parser.add_argument("--output", help="write every comment and judgement to this JSON file")

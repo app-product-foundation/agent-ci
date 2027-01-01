@@ -12,10 +12,14 @@ scripts/eval-review.py --case upload-schema --runs 1 --output /tmp/result.json
 It runs on demand only, never in CI. It calls Claude with your own login: one version with 3 runs of every case
 takes about 90 seconds and 3.30 USD at list prices with Sonnet, including the judge.
 
+**The script runs Python code from each ref.** Read `action/claude-review/` of somebody else's branch before you
+measure it.
+
 ## How it works
 
 For each ref, the script takes the prompts, `prepare-pull-request.py`, `render-prompt.py` and the `claude_args` of
-`action.yml` from that ref. So a run has the prompt, the tools and the limits of the real lane. Claude runs in safe
+`action.yml` from that ref. So a run has the prompts, the default model, the tools and the limits of the real lane. Two
+things differ: the rules are read from the head (`rules-ref: head`), and there is no product skill or product prompt. Claude runs in safe
 mode, without your own instructions, plugins and hooks. A second Claude call compares the comment with the expected
 findings; it does not know which ref wrote the comment.
 
@@ -31,6 +35,7 @@ findings; it does not know which ref wrote the comment.
 - Runs differ. Compare the ranges, not one number, and use at least 3 runs. Ranges that overlap are no improvement.
 - All expected findings are found today (below), so the set can show that a change makes the review worse, but not
   that it finds more. To judge an addition, first add a case that the current prompts miss.
+- A review that failed is left out for every ref, and the report says so. Run again before you decide.
 - The cases are much smaller than most real pull requests.
 - `--model haiku` is a harder test of the prompts, not a measurement of the real lane.
 

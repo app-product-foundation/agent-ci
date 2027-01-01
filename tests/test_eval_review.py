@@ -70,6 +70,16 @@ class ArgumentsTest(unittest.TestCase):
                 ev.claude_arguments(Path(temporary), "sonnet", Path("/tmp/a"))
 
 
+class RunTest(unittest.TestCase):
+    def test_any_error_of_a_ref_is_recorded(self):
+        with mock.patch.object(ev, "render", side_effect=TypeError("bad")):
+            record = ev.run_one({"name": "a", "lane": "code"}, "main", ROOT, 1, None)
+        self.assertEqual(record["error"], "TypeError: bad")
+
+    def test_the_default_model_is_the_one_of_the_lane(self):
+        self.assertEqual(ev.default_model(ROOT), "sonnet")
+
+
 class ClaudeTest(unittest.TestCase):
     def test_the_session_environment_is_not_passed_on(self):
         done = mock.Mock(returncode=0, stdout=json.dumps({"is_error": False, "result": "ok"}))
@@ -86,8 +96,8 @@ class SummaryTest(unittest.TestCase):
         {"name": "clean", "lane": "code", "verdict": "PASS", "expected": []},
     ]
 
-    def record(self, case, run, matched=(), other=(), verdict="PASS"):
-        return {"case": case, "lane": "code", "ref": "main", "run": run, "matched": list(matched),
+    def record(self, case, run, matched=(), other=(), verdict="PASS", ref="main"):
+        return {"case": case, "lane": "code", "ref": ref, "run": run, "matched": list(matched),
                 "other": list(other), "verdict": verdict, "input_tokens": 10, "output_tokens": 1, "cost": 0.5,
                 "judge_cost": 0, "models": ["m"]}
 
@@ -97,13 +107,23 @@ class SummaryTest(unittest.TestCase):
             self.record("bug", 2), self.record("clean", 2, other=["a", "b"], verdict=None),
         ])
         self.assertIn("| main | 1/2 | 0-1 | 0-2 | 0 | 0-2 | 10 | 1 | 0.500 |", text)
+        self.assertIn("| bug | code | 1/2, 0, 1/2, 10/1 |", text)
         self.assertIn("| callers | 1/2 |", text)
 
-    def test_a_failed_run_is_reported_and_not_counted(self):
+    def test_a_review_that_failed_for_one_ref_is_left_out_for_every_ref(self):
+        records = [self.record(case, run, other=["a"] if case == "clean" else (), ref=ref)
+                   for case in ("bug", "clean") for run in (1, 2) for ref in ("main", "new")]
+        records[-1] = {"case": "clean", "lane": "code", "ref": "new", "run": 2, "error": "EvalError: no reply"}
+        text = ev.summarize(self.CASES, ["main", "new"], records)
+        self.assertIn("**Incomplete: 1 reviews failed.**", text)
+        self.assertIn("| main | 0/2 | 1 | 1 | 0 | 1 |", text)
+        self.assertIn("| new | 0/2 | 1 | 1 | 0 | 1 |", text)
+
+    def test_without_a_complete_run_there_is_no_range(self):
         text = ev.summarize(self.CASES, ["main"], [
             self.record("bug", 1, ["x"], verdict="HOLD"),
             {"case": "clean", "lane": "code", "ref": "main", "run": 1, "error": "EvalError: no reply"}])
-        self.assertIn("**1 runs failed and are not counted:**", text)
+        self.assertIn("| main | 1/1 | incomplete |", text)
         self.assertIn("| clean | code | no result |", text)
 
     def test_any_accepts_both_verdicts_but_not_a_missing_one(self):
