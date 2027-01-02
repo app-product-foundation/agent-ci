@@ -2,6 +2,16 @@
 
 Each release says whether the review output changes. Prompt changes are behaviour changes.
 
+## [1.4.0] - 2027-01-01
+
+**The review output changes**: the review reports more findings at once (app-product-foundation/agent-ci#53).
+
+- The review contract tells both lanes to report everything in one review, and to go through every new or changed
+  function again before the comment is written. On the first version of one large pull request it found 66%
+  of the known bugs instead of 51% (10 runs); on a second one there was no clear difference. Expect more minor,
+  non-blocking findings. A review costs 5 to 10% more.
+- The comment format, the verdict marker, the inputs and the check names are the same. Callers only bump the pin.
+
 ## [1.3.4] - 2026-12-24
 
 A fix for the path lists of the shared checks (app-product-foundation/agent-ci#32), and upkeep for a public

@@ -20,11 +20,13 @@ benefit at today's size (under 200 words for each lane); reconsider when a lane 
 
    | Action | Condition, measured on the evaluation set |
    |---|---|
-   | Create | It finds something that the current prompts miss, without more false positives |
+   | Create | It finds something that the current prompts miss. More minor findings in clean cases are acceptable only when the verdicts stay PASS and the decision says so |
    | Change | Fewer misses or false positives, or a shorter text with the same result |
    | Delete | The result stays the same without it, on cases that are hard enough to show a loss; or a linter or another viewpoint already covers it |
 
-4. **Measure** with `scripts/eval-review.py --ref origin/main --ref worktree`. Ranges that overlap are no improvement.
+4. **Measure** with `scripts/eval-review.py --ref origin/main --ref worktree` for what gets worse, and with
+   `--history --runs 10` too for what gets better. With 3 runs,
+   ranges that overlap are no improvement; for a smaller effect use 10 runs or more.
 5. **Deliver** each adopted change as its own Issue and pull request with the totals.
 6. **Record** the month under "Decisions", rejected candidates too, and update the sources.
 
@@ -65,5 +67,19 @@ both lane files to a few lines (184 to 46 words for `code`, 198 to 38 for `secur
 | Coverage: say what could not be checked (getsentry, obra) | create | rejected | No measured effect |
 | Shorten both lane files | change, delete | rejected for now | It saves about 2% of the cost, and the cases are too easy to prove that nothing is lost. The one miss, on the multi-line secret mask, may mean that the detailed text helps |
 
-No prompt changes this month. The set must get harder first: #50. Bugs that our review missed in the
-products were not collected this time; that Issue does it.
+The set had to get harder first (#50). With harder cases and two real pull requests of this repository, which
+arrive with #52, a fifth candidate was measured on the same day, claude-sonnet-5-6:
+
+| Cases | Runs | Current: found | One pass: found |
+|---|---|---|---|
+| `history-49`, from which the idea came | 10 | 36/70 | 46/70 (permutation test on the runs: p = 0.004) |
+| `history-29`, not used to write the text | 10 | 12/60 | 15/60, no clear difference (p = 0.22) |
+| 23 small cases | 3 | 98/99 | 99/99 |
+
+| Candidate | Action | Decision | Reason |
+|---|---|---|---|
+| One pass: report everything at once, and go through every function again (own missed bugs, #49) | create, in the contract | **adopted**, #53 | Finds more known bugs on `history-49`, and a bug in its first version that the lane reported only in the fifth review. It costs 5 to 10% more, and adds 2-3 minor findings per run in the 5 clean small cases (0 before); their verdicts stay PASS |
+| Removed behaviour, callers, root cause, coverage | create | still rejected | 23/56 on `history-49` in 8 runs (41%, against 51%) |
+
+To watch next month: whether the minor findings are noise in real pull requests. Bugs that our review missed in private
+products were not collected yet.

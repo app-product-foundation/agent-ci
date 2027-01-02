@@ -16,6 +16,10 @@ as the lane's one pull request comment.
   concrete failure scenario (the input or state that leads to the wrong result) and a fix. Order
   them most severe first. Leave out speculation, style preferences and anything you could not
   confirm.
+- Report everything in this one review. Do not stop at the first findings: before you write the comment, go
+  through every new or changed function again, and ask what happens when an input is missing or wrong, when a
+  step fails, and when only part of the work succeeds. The author should not learn of a bug in this version
+  from a later review.
 - End with the comment as your final reply, exactly as it should be posted, with nothing before or
   after it. Do not post it yourself. If there are no findings, the comment says so, so a quiet
   review is not mistaken for one that did not run.
