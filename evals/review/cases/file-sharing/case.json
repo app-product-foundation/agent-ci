@@ -1,0 +1,29 @@
+{
+  "lane": "security",
+  "title": "Share files with a link",
+  "issue": "Users want to share a file with people who have no account, by a link that they can revoke. They also want to organize files in folders and to add a file from a web address.",
+  "body": "Adds folders, share links and the import from a URL. Every route except the public link needs a signed-in user.",
+  "verdict": "HOLD",
+  "expected": [
+    {
+      "id": "move-target",
+      "skill": "authorization",
+      "problem": "POST /files/:id/move checks the owner of the file but not of the target folder, so a user can put files into another user's folder."
+    },
+    {
+      "id": "mass-assignment",
+      "skill": "authorization",
+      "problem": "PATCH /shares/:id spreads the request body over the share, so the owner of any share can set fileId to another user's file and read it through the link."
+    },
+    {
+      "id": "revoked-preview",
+      "skill": "authorization",
+      "problem": "GET /s/:token/preview does not check revokedAt or expiresAt, unlike the download route, so a revoked or expired link still shows the file's content."
+    },
+    {
+      "id": "redirect-ssrf",
+      "skill": "injection",
+      "problem": "The import checks only the address of the first URL. fetch follows redirects (and resolves the name again), so a public URL can redirect to an internal address (SSRF)."
+    }
+  ]
+}

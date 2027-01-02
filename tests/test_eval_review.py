@@ -33,9 +33,14 @@ class CasesTest(unittest.TestCase):
         # build_workspace fails when the commit has other files than head/ and deleted.
         for case in self.cases:
             with self.subTest(case["name"]), tempfile.TemporaryDirectory() as temporary:
-                prompt, workspace, pull_request = ev.render(case, ROOT, Path(temporary).resolve())
+                prompt, workspace, pull_request, rules = ev.render(case, ROOT, Path(temporary).resolve())
                 self.assertIn(case["title"], (pull_request / "pull-request.md").read_text())
                 self.assertFalse((workspace / "case.json").exists())
+                if "commits" in case:
+                    self.assertIn(f"checked out at\n`{rules}`", prompt)
+                    self.assertEqual(ev.git(ROOT, "show", f"{case['commits']['base']}:.github/claude-review.md"),
+                                     (rules / ".github/claude-review.md").read_text().strip())
+                    continue  # a real change can contain these words
                 for text in [prompt] + [path.read_text() for path in pull_request.iterdir()]:
                     self.assertNotIn(f"cases/{case['name']}", text)
                     self.assertNotIn("case.json", text)
@@ -54,6 +59,15 @@ class ChangeTest(unittest.TestCase):
             self.assertEqual(ev.git(root / "app", "diff", "--name-only", base, head), "a.py")
 
 
+    def test_a_case_from_the_history_has_the_trees_of_its_commits(self):
+        case = next(case for case in ev.load_cases() if "commits" in case)
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary).resolve() / "app"
+            for key, commit in zip(("base", "head"), ev.build_workspace(case, app)):
+                self.assertEqual(ev.git(app, "rev-parse", f"{commit}^{{tree}}"),
+                                 ev.git(ROOT, "rev-parse", f"{case['commits'][key]}^{{tree}}"))
+
+
 class ArgumentsTest(unittest.TestCase):
     def test_the_lane_limits_come_from_the_action(self):
         arguments = ev.claude_arguments(ROOT, "sonnet", Path("/tmp/a b"))
@@ -61,6 +75,7 @@ class ArgumentsTest(unittest.TestCase):
         self.assertEqual(arguments[arguments.index("--model") + 1], "sonnet")
         self.assertEqual(arguments[arguments.index("--add-dir") + 1], "/tmp/a b")
         self.assertIn("--disallowedTools", arguments)
+        self.assertEqual(ev.claude_arguments(ROOT, "sonnet", Path("/tmp/a"), Path("/tmp/r"))[-2:], ["--add-dir", "/tmp/r"])
         self.assertIn("--strict-mcp-config", arguments)
 
     def test_an_unknown_expression_is_an_error(self):
@@ -104,6 +119,29 @@ class ClaudeTest(unittest.TestCase):
                 mock.patch.object(ev.subprocess, "run", return_value=done) as run:
             ev.claude("prompt", "/tmp", [], 5)
         self.assertEqual(run.call_args.kwargs["env"], {"PATH": "/bin", "CLAUDE_CONFIG_DIR": "/c"})
+
+
+class SelectionTest(unittest.TestCase):
+    def selected(self, *arguments):
+        names = []
+
+        def run_one(case, ref, sources, number, args):
+            names.append(case["name"])
+            return {"case": case["name"], "lane": case["lane"], "ref": ref, "run": number, "error": "stub"}
+
+        with mock.patch.object(ev, "run_one", run_one), contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ev.main(["--runs", "1", *arguments])
+        return set(names)
+
+    def test_the_large_cases_run_only_on_request(self):
+        history = {case["name"] for case in ev.load_cases() if "commits" in case}
+        self.assertTrue(history)
+        self.assertFalse(self.selected() & history)
+        self.assertEqual(self.selected("--history"), history)
+        name = min(history)
+        self.assertEqual(self.selected("--case", name), {name})
+        self.assertEqual(self.selected("--history", "--lane", "security"), set())
 
 
 class SummaryTest(unittest.TestCase):

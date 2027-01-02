@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "evals" / "review" / "cases"
 WORKTREE = "worktree"
 SOURCES = ("prompts/review", "action/claude-review")
+COMMIT = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = "example/app"
 PR_NUMBER = "12"
 ISSUE_NUMBER = 11
@@ -87,6 +88,8 @@ def load_cases(directory=CASES):
 
 def validate(case):
     name = case["name"]
+    if "commits" in case and not all(COMMIT.fullmatch(case["commits"].get(key, "")) for key in ("base", "head")):
+        raise EvalError(f"{name}: commits needs the full SHA of base and head")
     if case.get("lane") not in LANES:
         raise EvalError(f"{name}: lane must be one of {', '.join(LANES)}")
     if case.get("verdict") not in VERDICTS:
@@ -100,11 +103,26 @@ def validate(case):
     for finding in case["expected"]:
         if not finding.get("skill") or not finding.get("problem"):
             raise EvalError(f"{name}: {finding['id']} needs a skill and a problem")
-    if not any((case["path"] / "head").rglob("*")) and not case.get("deleted"):
+    if "commits" not in case and not changed_files(case):
         raise EvalError(f"{name}: the change is empty")
     for file in case.get("deleted", []):
         if not (case["path"] / "base" / file).is_file():
             raise EvalError(f"{name}: deleted file {file} is not in base/")
+
+
+def extract(commit, paths, directory):
+    """Put files of a commit of this repository into a directory."""
+    with tempfile.TemporaryFile() as archive:
+        done = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", commit, *paths], stdout=archive,
+                              stderr=subprocess.PIPE)
+        if done.returncode != 0:
+            raise EvalError(f"cannot read {commit}: {done.stderr.decode(errors='replace').strip()}")
+        archive.seek(0)
+        with tarfile.open(fileobj=archive) as tar:
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(directory, filter="data")
+            else:
+                tar.extractall(directory)
 
 
 def export(ref, directory):
@@ -115,14 +133,7 @@ def export(ref, directory):
         for source in SOURCES:
             shutil.copytree(root / source, directory / source)
         return directory
-    archive = directory / "sources.tar"
-    with archive.open("wb") as file:
-        done = subprocess.run(["git", "-C", str(ROOT), "archive", ref, *SOURCES], stdout=file,
-                              stderr=subprocess.PIPE)
-    if done.returncode != 0:
-        raise EvalError(f"cannot read {ref}: {done.stderr.decode(errors='replace').strip()}")
-    with tarfile.open(archive) as tar:
-        tar.extractall(directory, filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(directory)
+    extract(ref, SOURCES, directory)
     return directory
 
 
@@ -135,7 +146,7 @@ def default_model(sources):
     return match.group(1)
 
 
-def claude_arguments(sources, model, pull_request_dir):
+def claude_arguments(sources, model, pull_request_dir, rules_dir=None):
     """The lane's own claude_args, so that the evaluation has the same tools and limits."""
     text = (sources / "action/claude-review/action.yml").read_text(encoding="utf-8")
     match = re.search(r"^ +claude_args: >-\n(.*?)^ +prompt:", text, re.M | re.S)
@@ -145,7 +156,7 @@ def claude_arguments(sources, model, pull_request_dir):
     for expression, value in (
         ("inputs.model", model),
         ("steps.pull-request.outputs.dir", shlex.quote(str(pull_request_dir))),
-        ("steps.rules.outputs.claude-args", ""),  # rules-ref: head
+        ("steps.rules.outputs.claude-args", f"--add-dir {shlex.quote(str(rules_dir))}" if rules_dir else ""),
     ):
         block = block.replace("${{ " + expression + " }}", value)
     if "${{" in block:
@@ -166,6 +177,9 @@ def git(directory, *arguments):
 
 
 def changed_files(case):
+    if "commits" in case:
+        names = git(ROOT, "diff", "--no-renames", "--name-only", "-z", case["commits"]["base"], case["commits"]["head"])
+        return {name for name in names.split("\0") if name}
     head = case["path"] / "head"
     return {path.relative_to(head).as_posix() for path in head.rglob("*") if path.is_file()} | set(
         case.get("deleted", []))
@@ -173,12 +187,21 @@ def changed_files(case):
 
 def build_workspace(case, directory):
     """A repository with the case's base and head commits. Nothing in it names the case."""
-    shutil.copytree(case["path"] / "base", directory)
+    if "commits" in case:
+        directory.mkdir()
+        extract(case["commits"]["base"], [], directory)
+    else:
+        shutil.copytree(case["path"] / "base", directory)
     git(directory, "init", "-q", "-b", "main")
     git(directory, "add", "-A")
     git(directory, "commit", "-q", "-m", "Base")
     base = git(directory, "rev-parse", "HEAD")
-    if (case["path"] / "head").is_dir():
+    if "commits" in case:
+        for path in directory.iterdir():
+            if path.name != ".git":
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+        extract(case["commits"]["head"], [], directory)
+    elif (case["path"] / "head").is_dir():
         shutil.copytree(case["path"] / "head", directory, dirs_exist_ok=True)
     for file in case.get("deleted", []):
         (directory / file).unlink()
@@ -218,9 +241,18 @@ def load_module(path):
 
 
 def render(case, sources, directory):
-    """Prepare one review as the action does. Returns the prompt, the workspace and the pull request files."""
+    """Prepare one review as the action does. Returns the prompt and the directories that Claude gets.
+
+    A case from the history has the rules of its base commit, as in the lane. The small cases have no rules
+    that change, so they use the head.
+    """
     workspace, pull_request = directory / "app", directory / "pull-request"
     base, head = build_workspace(case, workspace)
+    rules = None
+    if "commits" in case:
+        rules = directory / "rules"
+        rules.mkdir()
+        extract(case["commits"]["base"], [], rules)
     scripts = sources / "action/claude-review/scripts"
     load_module(scripts / "prepare-pull-request.py").prepare(argparse.Namespace(
         repository=REPOSITORY, pr_number=PR_NUMBER, base_sha=base, head_sha=head,
@@ -229,13 +261,14 @@ def render(case, sources, directory):
     done = subprocess.run(
         [sys.executable, "-I", str(scripts / "render-prompt.py"), "--prompts-dir", str(sources / "prompts/review"),
          "--lane", case["lane"], "--repository", REPOSITORY, "--pr-number", PR_NUMBER, "--base-ref", "main",
-         "--head-sha", head, "--rules-dir", str(workspace), "--rules-ref", "head",
-         "--pull-request-dir", str(pull_request), "--product-skill", "", "--product-prompt", "",
+         "--head-sha", head, "--rules-dir", str(rules or workspace), "--rules-ref", "base" if rules else "head",
+         "--pull-request-dir", str(pull_request), "--product-skill", "",
+         "--product-prompt", case.get("product_prompt", ""),
          "--merge-verdict", "true", "--language", "en", "--output", str(output)],
         capture_output=True, text=True)
     if done.returncode != 0:
         raise EvalError(f"render-prompt.py failed: {done.stderr.strip()}")
-    return output.read_text(encoding="utf-8"), workspace, pull_request
+    return output.read_text(encoding="utf-8"), workspace, pull_request, rules
 
 
 def claude(prompt, directory, arguments, timeout):
@@ -277,10 +310,10 @@ def run_one(case, ref, sources, number, args):
     try:
         with tempfile.TemporaryDirectory(prefix="review-") as temporary:
             directory = Path(temporary).resolve()
-            prompt, workspace, pull_request = render(case, sources, directory)
+            prompt, workspace, pull_request, rules = render(case, sources, directory)
             started = time.monotonic()
             result = claude(prompt, workspace, claude_arguments(
-                sources, args.model or default_model(sources), pull_request), args.timeout)
+                sources, args.model or default_model(sources), pull_request, rules), args.timeout)
             record["seconds"] = round(time.monotonic() - started)
             comment = result.get("result") or ""
             usage = result["usage"]
@@ -406,6 +439,8 @@ def main(argv=None):
                         "checkout. Repeat it to compare.")
     parser.add_argument("--case", action="append", help="case name; repeat it to choose several (default: all)")
     parser.add_argument("--lane", choices=LANES)
+    parser.add_argument("--history", action="store_true", help="only the cases from this repository's history, which "
+                        "are large; without it they run only when --case names them")
     parser.add_argument("--runs", type=int, default=3, help="runs of each case for each ref (default 3)")
     parser.add_argument("--jobs", type=int, default=12, help="reviews at the same time (default 12)")
     parser.add_argument("--model", help="default: the model input of action.yml in each ref")
@@ -426,7 +461,12 @@ def main(argv=None):
         unknown = set(args.case or []) - {case["name"] for case in cases}
         if unknown:
             raise EvalError(f"unknown case: {', '.join(sorted(unknown))}")
-        cases = [case for case in cases if not args.case or case["name"] in args.case]
+        if args.case:
+            cases = [case for case in cases if case["name"] in args.case]
+        else:
+            cases = [case for case in cases if ("commits" in case) == args.history]
+        if not cases:
+            raise EvalError("no case selected")
         with tempfile.TemporaryDirectory(prefix="review-sources-") as temporary:
             sources = {ref: export(ref, Path(temporary).resolve() / str(index)) for index, ref in enumerate(refs)}
             tasks = [(case, ref, sources[ref], number, args)
