@@ -2,7 +2,8 @@
 
 ## code
 
-This repository is the shared review skeleton that other repositories pin. Check that:
+This repository holds the shared CI parts that other repositories pin: the Claude review, the shared checks and two
+secret actions. Check that:
 
 - The marker line in `prompts/review/verdict.md` still matches the `MARKER` regex in
   `tests/test_render_prompt.py`, and both stay equal to the one in `agent-merge-check`.

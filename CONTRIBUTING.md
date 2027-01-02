@@ -13,8 +13,7 @@ describes, never in public.
 
 1. Start from an Issue. One Issue has one branch and one pull request into `main`.
 2. Run the checks in README, "Development".
-3. After a change to `action/` or `prompts/`, commit it, run `scripts/action-ref.sh pin vX.Y.Z` with the next
-   release and commit the new pins. README, "Versioning", explains why.
+3. After a change to `action/` or `prompts/`, update the pins as README, "Versioning", describes.
 4. After a change to `prompts/review/`, compare it with `main` on the [evaluation set](evals/review/README.md) and
    put the totals in the pull request. Keep a longer prompt only when the result is better.
 5. Add an entry to [CHANGELOG.md](CHANGELOG.md) when callers can notice the change.
@@ -39,8 +38,8 @@ commits to a branch and a pull request of your own, so that the new version revi
 
 **Downloaded tools** (GitHub CLI, Bun, gitleaks, actionlint, shellcheck, zizmor, Chromium) are pinned by version
 and SHA-256 in scripts, which Dependabot does not read. The workflow `Tool versions` fails when one is
-behind. Take the new digest from the release page, and change both. Bun follows the version that the pinned
-`claude-code-action` uses.
+behind; for Chromium it only warns, because a new version must first run on CodeBuild Lambda. Take the new
+digest from the release page, and change both. Bun follows the version that the pinned `claude-code-action` uses.
 
 **Review skills** (the viewpoints in `prompts/review/`) are reviewed once a month, as
 [docs/review-skills.md](docs/review-skills.md) describes. The workflow `Review skills` fails when that is due.
