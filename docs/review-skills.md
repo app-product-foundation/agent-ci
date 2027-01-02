@@ -25,8 +25,8 @@ benefit at today's size (under 200 words for each lane); reconsider when a lane 
    | Delete | The result stays the same without it, on cases that are hard enough to show a loss; or a linter or another viewpoint already covers it |
 
 4. **Measure** with `scripts/eval-review.py --ref origin/main --ref worktree` for what gets worse, and with
-   `--history --runs 10` too for what gets better. With 3 runs,
-   ranges that overlap are no improvement; for a smaller effect use 10 runs or more.
+   `--history --runs 10` too for what gets better.
+   [Read the result](../evals/review/README.md#read-the-result) says how to compare the numbers.
 5. **Deliver** each adopted change as its own Issue and pull request with the totals.
 6. **Record** the month under "Decisions", rejected candidates too, and update the sources.
 
@@ -67,8 +67,8 @@ both lane files to a few lines (184 to 46 words for `code`, 198 to 38 for `secur
 | Coverage: say what could not be checked (getsentry, obra) | create | rejected | No measured effect |
 | Shorten both lane files | change, delete | rejected for now | It saves about 2% of the cost, and the cases are too easy to prove that nothing is lost. The one miss, on the multi-line secret mask, may mean that the detailed text helps |
 
-The set had to get harder first (#50). With harder cases and two real pull requests of this repository, which
-arrive with #52, a fifth candidate was measured on the same day, claude-sonnet-5-6:
+The set had to get harder first (#50). With harder cases and two real pull requests of this repository, added
+in #52, a fifth candidate was measured on the same day, claude-sonnet-5-6:
 
 | Cases | Runs | Current: found | One pass: found |
 |---|---|---|---|

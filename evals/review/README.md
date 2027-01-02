@@ -6,7 +6,7 @@ Small synthetic pull requests with the findings that a good review reports. Use 
 ```sh
 scripts/eval-review.py                                     # the working tree, 3 runs of each case
 scripts/eval-review.py --ref origin/main --ref worktree    # before and after a change
-scripts/eval-review.py --history --ref origin/main --ref worktree --runs 8   # the same on real pull requests
+scripts/eval-review.py --history --ref origin/main --ref worktree --runs 10  # the same on real pull requests
 scripts/eval-review.py --case upload-schema --runs 1 --output /tmp/result.json
 ```
 

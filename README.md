@@ -10,8 +10,7 @@ Shared CI parts for product repositories:
 | [`action/check-secret-masking`](action/check-secret-masking/action.yml) | Fails when a workflow or composite action writes a secret it read at run time to `$GITHUB_ENV` or `$GITHUB_OUTPUT` unmasked. | a step in a CI job |
 
 The parts are independent. The checks are described in [Shared checks](#shared-checks) and the two secret
-actions in [Run-time secrets](#run-time-secrets); **repositories that already call the Claude review have nothing
-to change** to keep it working.
+actions in [Run-time secrets](#run-time-secrets).
 
 ## Claude review
 
@@ -612,8 +611,8 @@ python3 -I action/check-secret-masking/scripts/check-secret-masking.py --extra-p
 exported variable is exact.
 [`dogfood-review.yml`](.github/workflows/dogfood-review.yml) reviews this repository's own pull
 requests with the reusable workflow from the PR, with `merge-verdict: true`.
-[`tool-versions.yml`](.github/workflows/tool-versions.yml) fails once a week when a tool that a script
-downloads is behind, because Dependabot does not see those versions.
+[`tool-versions.yml`](.github/workflows/tool-versions.yml) runs once a week and fails when a tool that a
+script downloads is behind, because Dependabot does not see those versions. Chromium only gets a warning.
 [`dogfood-checks.yml`](.github/workflows/dogfood-checks.yml) runs the shared checks on the small product in
 `tests/fixtures/checks-product`.
 
